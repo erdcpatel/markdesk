@@ -51,6 +51,7 @@ function App() {
   const [workspaces, setWorkspaces] = useState(() => loadJson(STORAGE_KEYS.workspaces, []));
   const [workspaceSearch, setWorkspaceSearch] = useState('');
   const [showRootPopover, setShowRootPopover] = useState(false);
+  const [showManualPath, setShowManualPath] = useState(false);
   const [isPickingFolder, setIsPickingFolder] = useState(false);
   const [tabs, setTabs] = useState([]);
   const [activeTabId, setActiveTabId] = useState(null);
@@ -234,7 +235,7 @@ function App() {
     return () => source.close();
   }, [fetchTree, fetchStatus]);
 
-  // Close root popover on outside click
+  // Close root popover on outside click or Escape
   useEffect(() => {
     if (!showRootPopover) return;
     const handleClick = (e) => {
@@ -242,8 +243,17 @@ function App() {
         setShowRootPopover(false);
       }
     };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setShowRootPopover(false);
+      }
+    };
     document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, [showRootPopover]);
 
   const openFile = useCallback(
@@ -507,6 +517,7 @@ function App() {
         setPendingSearchMatch(null);
         setDocsRootInput('');
         setWorkspaceSearch('');
+        setShowManualPath(false);
         setShowRootPopover(false);
 
         setWorkspaces((prev) => {
@@ -647,162 +658,188 @@ function App() {
             >
               <FolderCog size={17} />
             </button>
-            {showRootPopover && (
-              <div className="absolute right-0 mt-2 w-96 p-3.5 bg-white dark:bg-slate-900 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-40">
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Switch Workspace Folder
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handlePickWorkspace}
-                    disabled={isPickingFolder}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors disabled:opacity-50"
-                    title="Open Finder / Explorer folder picker"
-                  >
-                    <FolderOpen size={12} />
-                    {isPickingFolder ? 'Opening...' : 'Browse...'}
-                  </button>
-                </div>
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    placeholder="Absolute folder path (e.g. ~/notes or C:\docs)"
-                    value={docsRootInput}
-                    onChange={(e) => setDocsRootInput(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && switchWorkspace(docsRootInput)}
-                    className="flex-1 text-xs rounded-lg px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-                  />
-                  <button
-                    onClick={() => switchWorkspace(docsRootInput)}
-                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-medium transition-colors"
-                  >
-                    Open
-                  </button>
-                </div>
+            {showRootPopover && (() => {
+              const wsQuery = workspaceSearch.trim().toLowerCase();
+              const basenameCounts = new Map();
+              for (const w of workspaces) {
+                const base = w.split(/[\\/]/).filter(Boolean).pop() || w;
+                basenameCounts.set(base, (basenameCounts.get(base) || 0) + 1);
+              }
+              const filteredWorkspaces = wsQuery
+                ? workspaces.filter((ws) => ws.toLowerCase().includes(wsQuery))
+                : workspaces;
+              const hasInactive = workspaces.some((ws) => ws !== searchStatus?.docs_root);
+              const activeName = searchStatus?.docs_root
+                ? searchStatus.docs_root.split(/[\\/]/).filter(Boolean).pop() || searchStatus.docs_root
+                : 'Default';
 
-                {workspaces.length > 0 && (() => {
-                  const wsQuery = workspaceSearch.trim().toLowerCase();
-                  const basenameCounts = new Map();
-                  for (const w of workspaces) {
-                    const base = w.split(/[\\/]/).filter(Boolean).pop() || w;
-                    basenameCounts.set(base, (basenameCounts.get(base) || 0) + 1);
-                  }
-                  const filteredWorkspaces = wsQuery
-                    ? workspaces.filter((ws) => ws.toLowerCase().includes(wsQuery))
-                    : workspaces;
-                  const hasInactive = workspaces.some((ws) => ws !== searchStatus?.docs_root);
-
-                  return (
-                    <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
-                          Saved Workspaces ({workspaces.length})
-                        </span>
-                        {hasInactive && (
-                          <button
-                            type="button"
-                            onClick={clearInactiveWorkspaces}
-                            className="text-[10.5px] font-medium text-slate-400 hover:text-red-500 dark:hover:text-red-400 transition-colors"
-                            title="Remove all saved workspaces except the active one"
-                          >
-                            Clear inactive
-                          </button>
-                        )}
+              return (
+                <div className="absolute right-0 mt-2 w-80 sm:w-96 p-3 bg-white dark:bg-slate-900 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-40">
+                  {/* Primary Header Row: Active Workspace + Browse */}
+                  <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+                    <div className="min-w-0">
+                      <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
+                        Workspace
                       </div>
-
-                      {workspaces.length > 1 && (
-                        <div className="relative mb-2">
-                          <Search
-                            size={12}
-                            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
-                          />
-                          <input
-                            type="text"
-                            placeholder="Filter workspaces..."
-                            value={workspaceSearch}
-                            onChange={(e) => setWorkspaceSearch(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' && filteredWorkspaces.length > 0) {
-                                switchWorkspace(filteredWorkspaces[0]);
-                              } else if (e.key === 'Escape') {
-                                setWorkspaceSearch('');
-                                setShowRootPopover(false);
-                              }
-                            }}
-                            className="w-full text-xs rounded-lg pl-7 pr-7 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-                          />
-                          {workspaceSearch && (
-                            <button
-                              type="button"
-                              onClick={() => setWorkspaceSearch('')}
-                              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                              aria-label="Clear workspace filter"
-                            >
-                              <X size={12} />
-                            </button>
-                          )}
-                        </div>
-                      )}
-
-                      <div className="space-y-1 max-h-56 overflow-y-auto">
-                        {filteredWorkspaces.length > 0 ? (
-                          filteredWorkspaces.map((ws) => {
-                            const isActive = ws === searchStatus?.docs_root;
-                            const parts = ws.split(/[\\/]/).filter(Boolean);
-                            const base = parts.pop() || ws;
-                            const parent = parts.pop();
-                            const label =
-                              (basenameCounts.get(base) || 0) > 1 && parent
-                                ? `${base} · ${parent}`
-                                : base;
-                            return (
-                              <div
-                                key={ws}
-                                className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs group transition-colors ${
-                                  isActive
-                                    ? 'bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300'
-                                    : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-                                }`}
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => switchWorkspace(ws)}
-                                  className="flex items-center gap-2 flex-1 min-w-0 text-left"
-                                  title={ws}
-                                >
-                                  <Folder size={13} className="shrink-0 opacity-75" />
-                                  <div className="min-w-0 flex-1">
-                                    <div className="font-medium truncate">{label}</div>
-                                    <div className="text-[10px] text-slate-400 font-mono truncate">{ws}</div>
-                                  </div>
-                                  {isActive && <Check size={13} className="text-blue-500 shrink-0" />}
-                                </button>
-                                {!isActive && (
-                                  <button
-                                    type="button"
-                                    onClick={() => removeWorkspace(ws)}
-                                    className="p-1 text-slate-400 hover:text-red-500 opacity-0 group-hover:opacity-100 rounded transition-opacity"
-                                    title="Remove from saved list"
-                                    aria-label={`Remove ${label}`}
-                                  >
-                                    <X size={12} />
-                                  </button>
-                                )}
-                              </div>
-                            );
-                          })
-                        ) : (
-                          <div className="py-4 text-center text-xs text-slate-400">
-                            No workspaces match &ldquo;{workspaceSearch}&rdquo;
-                          </div>
-                        )}
+                      <div
+                        className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate"
+                        title={searchStatus?.docs_root || ''}
+                      >
+                        {activeName}
                       </div>
                     </div>
-                  );
-                })()}
-              </div>
-            )}
+                    <button
+                      type="button"
+                      onClick={handlePickWorkspace}
+                      disabled={isPickingFolder}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-colors disabled:opacity-50 shrink-0"
+                      title="Open Finder / Explorer folder picker"
+                    >
+                      <FolderOpen size={13} />
+                      {isPickingFolder ? 'Opening...' : 'Browse...'}
+                    </button>
+                  </div>
+
+                  {/* Filter (shown when 4+ saved workspaces) */}
+                  {workspaces.length >= 4 && (
+                    <div className="relative mt-2.5">
+                      <Search
+                        size={12}
+                        className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                      />
+                      <input
+                        type="text"
+                        placeholder={`Filter ${workspaces.length} workspaces...`}
+                        value={workspaceSearch}
+                        onChange={(e) => setWorkspaceSearch(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && filteredWorkspaces.length > 0) {
+                            switchWorkspace(filteredWorkspaces[0]);
+                          } else if (e.key === 'Escape') {
+                            setWorkspaceSearch('');
+                            setShowRootPopover(false);
+                          }
+                        }}
+                        className="w-full text-xs rounded-lg pl-7 pr-7 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                      />
+                      {workspaceSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setWorkspaceSearch('')}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                          aria-label="Clear workspace filter"
+                        >
+                          <X size={12} />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Saved Workspaces List */}
+                  {workspaces.length > 0 && (
+                    <div className="mt-2 space-y-1 max-h-56 overflow-y-auto">
+                      {filteredWorkspaces.length > 0 ? (
+                        filteredWorkspaces.map((ws) => {
+                          const isActive = ws === searchStatus?.docs_root;
+                          const parts = ws.split(/[\\/]/).filter(Boolean);
+                          const base = parts.pop() || ws;
+                          const parent = parts.pop();
+                          const label =
+                            (basenameCounts.get(base) || 0) > 1 && parent
+                              ? `${base} · ${parent}`
+                              : base;
+                          return (
+                            <div
+                              key={ws}
+                              className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs group transition-colors ${
+                                isActive
+                                  ? 'bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300'
+                                  : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => switchWorkspace(ws)}
+                                className="flex items-center gap-2 flex-1 min-w-0 text-left"
+                                title={ws}
+                              >
+                                <Folder size={13} className="shrink-0 opacity-75" />
+                                <div className="min-w-0 flex-1">
+                                  <div className="font-medium truncate">{label}</div>
+                                  <div className="text-[10px] text-slate-400 font-mono truncate">{ws}</div>
+                                </div>
+                                {isActive && <Check size={13} className="text-blue-500 shrink-0" />}
+                              </button>
+                              {!isActive && (
+                                <button
+                                  type="button"
+                                  onClick={() => removeWorkspace(ws)}
+                                  className="p-1 text-slate-400 hover:text-red-500 opacity-0 group-hover:opacity-100 rounded transition-opacity"
+                                  title="Remove from saved list"
+                                  aria-label={`Remove ${label}`}
+                                >
+                                  <X size={12} />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <div className="py-4 text-center text-xs text-slate-400">
+                          No workspaces match &ldquo;{workspaceSearch}&rdquo;
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Collapsible Manual Path Entry */}
+                  {showManualPath && (
+                    <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex gap-1.5">
+                      <input
+                        type="text"
+                        autoFocus
+                        placeholder="e.g. ~/notes or C:\docs"
+                        value={docsRootInput}
+                        onChange={(e) => setDocsRootInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') switchWorkspace(docsRootInput);
+                          if (e.key === 'Escape') setShowManualPath(false);
+                        }}
+                        className="flex-1 min-w-0 text-xs rounded-lg px-2.5 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => switchWorkspace(docsRootInput)}
+                        className="px-3 py-1.5 bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 dark:hover:bg-slate-600 text-white rounded-lg text-xs font-medium transition-colors"
+                      >
+                        Open
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Low-Emphasis Footer Links */}
+                  <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setShowManualPath((prev) => !prev)}
+                      className="text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium transition-colors"
+                    >
+                      {showManualPath ? 'Hide path input' : 'Paste path...'}
+                    </button>
+                    {hasInactive && (
+                      <button
+                        type="button"
+                        onClick={clearInactiveWorkspaces}
+                        className="text-slate-400 hover:text-red-500 dark:hover:text-red-400 font-medium transition-colors"
+                        title="Remove all saved workspaces except the active one"
+                      >
+                        Clear inactive ({workspaces.length - (workspaces.includes(searchStatus?.docs_root) ? 1 : 0)})
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           <button

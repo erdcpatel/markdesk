@@ -14,7 +14,10 @@ import {
   Clock,
   BookOpen,
   ChevronRight,
+  ChevronDown,
   Printer,
+  Share,
+  Link2,
   AlertTriangle,
   HelpCircle,
   MinusCircle,
@@ -350,8 +353,40 @@ export default function Preview({
   const [fullscreenImage, setFullscreenImage] = useState(null);
   const [activeHeadingId, setActiveHeadingId] = useState(null);
   const [copiedMd, setCopiedMd] = useState(false);
+  const [copiedPath, setCopiedPath] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
   const scrollRef = useRef(null);
   const articleRef = useRef(null);
+  const exportMenuRef = useRef(null);
+
+  useEffect(() => {
+    if (!showExportMenu) return;
+    const handleClickOutside = (e) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) {
+        setShowExportMenu(false);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') setShowExportMenu(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [showExportMenu]);
+
+  const handleCopyRelativePath = async () => {
+    if (!metadata?.relative_path) return;
+    try {
+      await navigator.clipboard.writeText(metadata.relative_path);
+      setCopiedPath(true);
+      setTimeout(() => setCopiedPath(false), 1800);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
 
   const headings = useMemo(() => extractHeadings(content), [content]);
 
@@ -682,24 +717,62 @@ export default function Preview({
                   </span>
                 )}
                 <span className="w-px h-3.5 bg-slate-200 dark:bg-slate-700" />
-                <button
-                  type="button"
-                  onClick={handleCopyMarkdown}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
-                  title="Copy raw markdown"
-                >
-                  {copiedMd ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
-                  <span className="hidden sm:inline">{copiedMd ? 'Copied' : 'Copy MD'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
-                  title="Print or export to PDF"
-                >
-                  <Printer size={12} />
-                  <span className="hidden sm:inline">PDF</span>
-                </button>
+                <div className="relative" ref={exportMenuRef}>
+                  <button
+                    type="button"
+                    onClick={() => setShowExportMenu((prev) => !prev)}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors ${
+                      showExportMenu
+                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
+                        : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                    }`}
+                    title="Export or copy options"
+                    aria-expanded={showExportMenu}
+                  >
+                    <Share size={12} />
+                    <span className="hidden sm:inline">Export</span>
+                    <ChevronDown size={11} />
+                  </button>
+                  {showExportMenu && (
+                    <div className="absolute right-0 mt-1.5 w-48 py-1 bg-white dark:bg-slate-900 rounded-xl shadow-lg border border-slate-200 dark:border-slate-700 z-30">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await handleCopyMarkdown();
+                          setTimeout(() => setShowExportMenu(false), 350);
+                        }}
+                        className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-left"
+                      >
+                        {copiedMd ? <Check size={13} className="text-emerald-500 shrink-0" /> : <Copy size={13} className="text-slate-400 shrink-0" />}
+                        <span>{copiedMd ? 'Copied!' : 'Copy Markdown'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowExportMenu(false);
+                          window.print();
+                        }}
+                        className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-left"
+                      >
+                        <Printer size={13} className="text-slate-400 shrink-0" />
+                        <span>Print / Save PDF</span>
+                      </button>
+                      {metadata.relative_path && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await handleCopyRelativePath();
+                            setTimeout(() => setShowExportMenu(false), 350);
+                          }}
+                          className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-left"
+                        >
+                          {copiedPath ? <Check size={13} className="text-emerald-500 shrink-0" /> : <Link2 size={13} className="text-slate-400 shrink-0" />}
+                          <span>{copiedPath ? 'Path copied!' : 'Copy relative path'}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
