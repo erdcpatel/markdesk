@@ -104,16 +104,22 @@ const FileItem = ({
   onSelect,
   onRenameEntry,
   onRequestDelete,
+  onStartCreateInRoot,
+  onRemoveRoot,
 }) => {
   const [isOpen, setIsOpen] = useState(level < 1);
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState(item.name);
   const isDir = item.type === 'directory';
+  const isRoot = Boolean(item.is_root);
   const isExpanded = Boolean(filterQuery.trim()) || isOpen;
   const isActive = !isDir && item.path === activePath;
   const paddingLeft = `${level * 14 + 12}px`;
   const compactCreated = showDates ? formatCompactDate(item.created_at) : '';
-  const entryTooltip = useMemo(() => buildEntryTooltip(item), [item]);
+  const entryTooltip = useMemo(() => {
+    const base = buildEntryTooltip(item);
+    return isRoot ? `${item.path}\n${base.split('\n').slice(1).join('\n')}`.trim() : base;
+  }, [item, isRoot]);
 
   const handleClick = (e) => {
     e.stopPropagation();
@@ -142,6 +148,8 @@ const FileItem = ({
         className={`w-full flex items-center py-1.5 pr-1.5 text-left text-[13px] rounded-md transition-colors group cursor-pointer ${
           isActive
             ? 'bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 font-medium'
+            : isRoot
+            ? 'text-slate-800 dark:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-800/80 font-semibold mt-1 first:mt-0'
             : isDir
             ? 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 font-medium'
             : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100'
@@ -219,31 +227,66 @@ const FileItem = ({
               </span>
             )}
             <div className="hidden group-hover:flex items-center gap-0.5 shrink-0 ml-1">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setRenameValue(item.name);
-                  setIsRenaming(true);
-                }}
-                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700 rounded"
-                title="Rename"
-                aria-label={`Rename ${item.name}`}
-              >
-                <Pencil size={12} />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRequestDelete(item);
-                }}
-                className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded"
-                title="Delete"
-                aria-label={`Delete ${item.name}`}
-              >
-                <Trash2 size={12} />
-              </button>
+              {isRoot ? (
+                <>
+                  {onStartCreateInRoot && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onStartCreateInRoot(item.path, item.name);
+                      }}
+                      className="p-1 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-200/70 dark:hover:bg-slate-700 rounded"
+                      title={`New file in ${item.name}`}
+                      aria-label={`New file in ${item.name}`}
+                    >
+                      <FilePlus size={12} />
+                    </button>
+                  )}
+                  {onRemoveRoot && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveRoot(item.path);
+                      }}
+                      className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded"
+                      title={`Remove ${item.name} from active folders`}
+                      aria-label={`Remove ${item.name} from active folders`}
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setRenameValue(item.name);
+                      setIsRenaming(true);
+                    }}
+                    className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700 rounded"
+                    title="Rename"
+                    aria-label={`Rename ${item.name}`}
+                  >
+                    <Pencil size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRequestDelete(item);
+                    }}
+                    className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded"
+                    title="Delete"
+                    aria-label={`Delete ${item.name}`}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </>
+              )}
             </div>
           </>
         )}
@@ -262,6 +305,8 @@ const FileItem = ({
               onSelect={onSelect}
               onRenameEntry={onRenameEntry}
               onRequestDelete={onRequestDelete}
+              onStartCreateInRoot={onStartCreateInRoot}
+              onRemoveRoot={onRemoveRoot}
             />
           ))}
         </div>
@@ -281,10 +326,13 @@ export default function Sidebar({
   onCreateEntry,
   onRenameEntry,
   onDeleteEntry,
+  onRemoveRoot,
 }) {
   const [filterQuery, setFilterQuery] = useState('');
   const [createMode, setCreateMode] = useState(null); // "file" | "directory" | null
   const [createPath, setCreatePath] = useState('');
+  const [createRoot, setCreateRoot] = useState(null); // optional target root path when multi-root
+  const [createRootLabel, setCreateRootLabel] = useState('');
   const [pendingDelete, setPendingDelete] = useState(null);
   const [showDates, setShowDates] = useState(() => {
     try {
@@ -315,10 +363,12 @@ export default function Sidebar({
     e.preventDefault();
     const trimmed = createPath.trim();
     if (!trimmed || !createMode) return;
-    const ok = await onCreateEntry(trimmed, createMode);
+    const ok = await onCreateEntry(trimmed, createMode, createRoot);
     if (ok) {
       setCreateMode(null);
       setCreatePath('');
+      setCreateRoot(null);
+      setCreateRootLabel('');
     }
   };
 
@@ -367,6 +417,8 @@ export default function Sidebar({
               onClick={() => {
                 setCreateMode('file');
                 setCreatePath('');
+                setCreateRoot(null);
+                setCreateRootLabel('');
               }}
               className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded transition-colors"
               title="New markdown file"
@@ -379,6 +431,8 @@ export default function Sidebar({
               onClick={() => {
                 setCreateMode('directory');
                 setCreatePath('');
+                setCreateRoot(null);
+                setCreateRootLabel('');
               }}
               className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded transition-colors"
               title="New folder"
@@ -412,7 +466,13 @@ export default function Sidebar({
                   setCreatePath('');
                 }
               }}
-              placeholder={createMode === 'file' ? 'guides/new-doc.md' : 'new-folder'}
+              placeholder={
+                createRootLabel
+                  ? `${createRootLabel}/new-doc.md`
+                  : createMode === 'file'
+                  ? 'guides/new-doc.md'
+                  : 'new-folder'
+              }
               className="flex-1 min-w-0 bg-white dark:bg-slate-950 border border-blue-500 rounded-md px-2 py-1 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none"
             />
             <button
@@ -480,6 +540,13 @@ export default function Sidebar({
                 onSelect={(file) => onSelectFile(file)}
                 onRenameEntry={onRenameEntry}
                 onRequestDelete={setPendingDelete}
+                onStartCreateInRoot={(rootPath, rootName) => {
+                  setCreateMode('file');
+                  setCreatePath('');
+                  setCreateRoot(rootPath);
+                  setCreateRootLabel(rootName);
+                }}
+                onRemoveRoot={onRemoveRoot}
               />
             ))}
           </div>
@@ -516,7 +583,11 @@ export default function Sidebar({
           />
           <span className="truncate">
             {searchStatus?.fts5_available
-              ? `FTS5 · ${searchStatus.indexed_files} indexed${searchStatus.watcher_active ? ' · Live' : ''}`
+              ? `FTS5 · ${
+                  (searchStatus?.root_count || 1) > 1
+                    ? `${searchStatus.root_count} folders · `
+                    : ''
+                }${searchStatus.indexed_files} indexed${searchStatus.watcher_active ? ' · Live' : ''}`
               : 'Live file scan'}
           </span>
         </div>

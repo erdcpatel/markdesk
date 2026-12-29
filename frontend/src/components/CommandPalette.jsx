@@ -144,7 +144,12 @@ export default function CommandPalette({
     }
   };
 
-  const searchModeLabel = searchStatus?.fts5_available ? 'FTS5 Index' : 'Live Scan';
+  const rootCount = searchStatus?.root_count || 1;
+  const searchModeLabel = searchStatus?.fts5_available
+    ? rootCount > 1
+      ? `FTS5 · ${rootCount} folders`
+      : 'FTS5 Index'
+    : 'Live Scan';
 
   return (
     <div
@@ -231,6 +236,11 @@ export default function CommandPalette({
                     {item.kind === 'recent' && (
                       <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 px-1.5 py-0.5 rounded shrink-0">
                         Recent
+                      </span>
+                    )}
+                    {item.kind === 'search' && rootCount > 1 && item.root_name && (
+                      <span className="text-[10px] font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-500/15 px-1.5 py-0.5 rounded shrink-0">
+                        {item.root_name}
                       </span>
                     )}
                     {item.kind === 'search' && item.heading && (
