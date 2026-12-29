@@ -177,6 +177,17 @@ def _file_metadata(file_path: str, content: str) -> dict:
     }
 
 
+def _entry_timestamps(entry: os.DirEntry) -> dict:
+    try:
+        st = entry.stat()
+        created = getattr(st, "st_birthtime", None)
+        if created is None:
+            created = st.st_ctime
+        return {"created_at": created, "modified_at": st.st_mtime}
+    except OSError:
+        return {"created_at": None, "modified_at": None}
+
+
 def get_directory_structure(rootdir: str) -> List[dict]:
     """Nested folder structure containing only .md files and non-empty folders."""
     structure: List[dict] = []
@@ -195,6 +206,7 @@ def get_directory_structure(rootdir: str) -> List[dict]:
                             "path": entry.path,
                             "relative_path": os.path.relpath(entry.path, os.path.realpath(DOCS_DIR)),
                             "type": "directory",
+                            **_entry_timestamps(entry),
                             "children": children,
                         }
                     )
@@ -205,6 +217,7 @@ def get_directory_structure(rootdir: str) -> List[dict]:
                         "path": entry.path,
                         "relative_path": os.path.relpath(entry.path, os.path.realpath(DOCS_DIR)),
                         "type": "file",
+                        **_entry_timestamps(entry),
                     }
                 )
     except PermissionError:

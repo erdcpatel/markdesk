@@ -14,8 +14,63 @@ import {
   Pencil,
   Trash2,
   Check,
+  Clock,
 } from 'lucide-react';
 import { HighlightedText } from '../utils/highlight';
+
+const SHOW_DATES_STORAGE_KEY = 'markdesk_show_tree_dates';
+
+function formatFullDateTime(unixSeconds) {
+  if (!Number.isFinite(unixSeconds) || unixSeconds <= 0) return '';
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(new Date(unixSeconds * 1000));
+  } catch {
+    return '';
+  }
+}
+
+function formatCompactDate(unixSeconds) {
+  if (!Number.isFinite(unixSeconds) || unixSeconds <= 0) return '';
+  const date = new Date(unixSeconds * 1000);
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  const diffMin = Math.floor(diffMs / 60000);
+
+  if (diffMs >= 0 && diffMin < 1) return 'Now';
+  if (diffMs >= 0 && diffMin < 60) return `${diffMin}m`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffMs >= 0 && diffHours < 24 && date.toDateString() === now.toDateString()) {
+    return `${diffHours}h`;
+  }
+  const sameYear = date.getFullYear() === now.getFullYear();
+  try {
+    if (sameYear) {
+      return new Intl.DateTimeFormat(undefined, {
+        month: 'short',
+        day: 'numeric',
+      }).format(date);
+    }
+    const shortMonth = new Intl.DateTimeFormat(undefined, { month: 'short' }).format(date);
+    return `${shortMonth} '${String(date.getFullYear()).slice(-2)}`;
+  } catch {
+    return '';
+  }
+}
+
+function buildEntryTooltip(item) {
+  const lines = [item.name];
+  const created = formatFullDateTime(item.created_at);
+  const modified = formatFullDateTime(item.modified_at);
+  if (created) lines.push(`Created: ${created}`);
+  if (modified) lines.push(`Modified: ${modified}`);
+  return lines.join('\n');
+}
 
 function filterTreeByName(nodes = [], query = '') {
   const q = query.trim().toLowerCase();
@@ -45,6 +100,7 @@ const FileItem = ({
   level,
   activePath,
   filterQuery = '',
+  showDates = false,
   onSelect,
   onRenameEntry,
   onRequestDelete,
@@ -56,6 +112,8 @@ const FileItem = ({
   const isExpanded = Boolean(filterQuery.trim()) || isOpen;
   const isActive = !isDir && item.path === activePath;
   const paddingLeft = `${level * 14 + 12}px`;
+  const compactCreated = showDates ? formatCompactDate(item.created_at) : '';
+  const entryTooltip = useMemo(() => buildEntryTooltip(item), [item]);
 
   const handleClick = (e) => {
     e.stopPropagation();
@@ -89,6 +147,7 @@ const FileItem = ({
             : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100'
         }`}
         style={{ paddingLeft }}
+        title={isRenaming ? undefined : entryTooltip}
         onClick={handleClick}
       >
         <span className="mr-1.5 w-4 flex items-center justify-center shrink-0 text-slate-400">
@@ -144,14 +203,22 @@ const FileItem = ({
           </div>
         ) : (
           <>
-            <span className="truncate flex-1">
+            <span className="truncate flex-1 min-w-0">
               {filterQuery.trim() ? (
                 <HighlightedText text={item.name} terms={[filterQuery.trim()]} />
               ) : (
                 item.name
               )}
             </span>
-            <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-1">
+            {compactCreated && (
+              <span
+                className="ml-2 text-[10px] tabular-nums text-slate-400 dark:text-slate-500 shrink-0 group-hover:hidden"
+                aria-label={`Created ${formatFullDateTime(item.created_at)}`}
+              >
+                {compactCreated}
+              </span>
+            )}
+            <div className="hidden group-hover:flex items-center gap-0.5 shrink-0 ml-1">
               <button
                 type="button"
                 onClick={(e) => {
@@ -191,6 +258,7 @@ const FileItem = ({
               level={level + 1}
               activePath={activePath}
               filterQuery={filterQuery}
+              showDates={showDates}
               onSelect={onSelect}
               onRenameEntry={onRenameEntry}
               onRequestDelete={onRequestDelete}
@@ -218,6 +286,25 @@ export default function Sidebar({
   const [createMode, setCreateMode] = useState(null); // "file" | "directory" | null
   const [createPath, setCreatePath] = useState('');
   const [pendingDelete, setPendingDelete] = useState(null);
+  const [showDates, setShowDates] = useState(() => {
+    try {
+      return window.localStorage.getItem(SHOW_DATES_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleShowDates = () => {
+    setShowDates((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SHOW_DATES_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // Ignore storage errors (e.g. private browsing restrictions)
+      }
+      return next;
+    });
+  };
 
   const filteredData = useMemo(
     () => filterTreeByName(data || [], filterQuery),
@@ -261,6 +348,20 @@ export default function Sidebar({
             Explorer
           </h3>
           <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={toggleShowDates}
+              aria-pressed={showDates}
+              className={`p-1 rounded transition-colors ${
+                showDates
+                  ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/15'
+                  : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+              }`}
+              title={showDates ? 'Hide created dates' : 'Show created dates'}
+              aria-label={showDates ? 'Hide created dates' : 'Show created dates'}
+            >
+              <Clock size={14} />
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -375,6 +476,7 @@ export default function Sidebar({
                 level={0}
                 activePath={activePath}
                 filterQuery={filterQuery}
+                showDates={showDates}
                 onSelect={(file) => onSelectFile(file)}
                 onRenameEntry={onRenameEntry}
                 onRequestDelete={setPendingDelete}
