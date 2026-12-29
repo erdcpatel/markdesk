@@ -13,6 +13,8 @@ import {
   FolderCog,
   Folder,
   FolderOpen,
+  FolderPlus,
+  Plus,
   X,
   Check,
   Sparkles,
@@ -348,9 +350,11 @@ function App() {
   }, [tabs, activeTabId, fetchStatus]);
 
   const handleCreateEntry = useCallback(
-    async (relPath, type) => {
+    async (relPath, type, rootPath = null) => {
       try {
-        const res = await axios.post('/api/create', { path: relPath, type });
+        const payload = { path: relPath, type };
+        if (rootPath) payload.root = rootPath;
+        const res = await axios.post('/api/create', payload);
         await fetchTree();
         fetchStatus();
         if (type === 'file') {
@@ -547,19 +551,93 @@ function App() {
     [fetchTree, fetchStatus, workspaces]
   );
 
-  const handlePickWorkspace = useCallback(async () => {
-    setIsPickingFolder(true);
-    try {
-      const res = await axios.post('/api/workspace/pick');
-      if (res.data?.status === 'selected' && res.data?.path) {
-        await switchWorkspace(res.data.path);
+  const activeRoots =
+    searchStatus?.roots && searchStatus.roots.length > 0
+      ? searchStatus.roots
+      : searchStatus?.docs_root
+      ? [
+          {
+            path: searchStatus.docs_root,
+            name: searchStatus.docs_root.split(/[\\/]/).filter(Boolean).pop() || searchStatus.docs_root,
+          },
+        ]
+      : [];
+  const activeRootPaths = new Set(activeRoots.map((r) => r.path));
+  const isMultiRoot = activeRoots.length > 1;
+
+  const addWorkspace = useCallback(
+    async (folderPath) => {
+      const target = (folderPath || '').trim();
+      if (!target) return;
+      try {
+        const res = await axios.post('/api/workspace/add', { path: target });
+        const addedPath = res.data.added?.path || target;
+        setDocsRootInput('');
+        setShowManualPath(false);
+        if (res.data.status === 'already_active') {
+          toast.info('Folder is already active');
+          return;
+        }
+        setWorkspaces((prev) => {
+          const next = [addedPath, ...prev.filter((w) => w !== addedPath)].slice(0, 50);
+          localStorage.setItem(STORAGE_KEYS.workspaces, JSON.stringify(next));
+          return next;
+        });
+        await fetchTree();
+        await fetchStatus();
+        const folderName = addedPath.split(/[\\/]/).filter(Boolean).pop() || addedPath;
+        toast.success(`Added ${folderName} to active folders`);
+      } catch (e) {
+        const msg = e.response?.data?.detail || 'Failed to add folder';
+        toast.error(msg);
       }
-    } catch (e) {
-      toast.error(e.response?.data?.detail || 'Could not open folder picker');
-    } finally {
-      setIsPickingFolder(false);
-    }
-  }, [switchWorkspace]);
+    },
+    [fetchTree, fetchStatus]
+  );
+
+  const removeActiveRoot = useCallback(
+    async (folderPath) => {
+      try {
+        await axios.post('/api/workspace/remove', { path: folderPath });
+        setTabs((prev) => {
+          const remaining = prev.filter((t) => !t.path.startsWith(folderPath));
+          if (remaining.length !== prev.length && activeTabId && !remaining.some((t) => t.path === activeTabId)) {
+            setActiveTabId(remaining.length > 0 ? remaining[remaining.length - 1].path : null);
+            setIsEditMode(false);
+          }
+          return remaining;
+        });
+        await fetchTree();
+        await fetchStatus();
+        const folderName = folderPath.split(/[\\/]/).filter(Boolean).pop() || folderPath;
+        toast.success(`Removed ${folderName} from active view`);
+      } catch (e) {
+        toast.error(e.response?.data?.detail || 'Failed to remove active folder');
+      }
+    },
+    [fetchTree, fetchStatus, activeTabId]
+  );
+
+  const handlePickWorkspace = useCallback(
+    async (mode = 'switch') => {
+      setIsPickingFolder(true);
+      try {
+        const res = await axios.post('/api/workspace/pick');
+        if (res.data?.status === 'selected' && res.data?.path) {
+          if (mode === 'add') {
+            await addWorkspace(res.data.path);
+          } else {
+            await switchWorkspace(res.data.path);
+          }
+        }
+      } catch (e) {
+        toast.error(e.response?.data?.detail || 'Could not open folder picker');
+      } finally {
+        setIsPickingFolder(false);
+      }
+    },
+    [switchWorkspace, addWorkspace]
+  );
 
   const removeWorkspace = (folderPath) => {
     setWorkspaces((prev) => {
@@ -572,9 +650,8 @@ function App() {
   };
 
   const clearInactiveWorkspaces = () => {
-    const activeRoot = searchStatus?.docs_root;
     setWorkspaces((prev) => {
-      const next = activeRoot && prev.includes(activeRoot) ? [activeRoot] : [];
+      const next = prev.filter((w) => activeRootPaths.has(w));
       localStorage.setItem(STORAGE_KEYS.workspaces, JSON.stringify(next));
       return next;
     });
@@ -648,15 +725,20 @@ function App() {
           <div className="relative" ref={popoverRef}>
             <button
               onClick={() => setShowRootPopover((prev) => !prev)}
-              className={`p-2 rounded-lg transition-colors ${
-                showRootPopover || docsRoot
+              className={`relative p-2 rounded-lg transition-colors ${
+                showRootPopover || docsRoot || isMultiRoot
                   ? 'bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400'
                   : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
-              title="Configure docs root"
-              aria-label="Configure docs root"
+              title={isMultiRoot ? `${activeRoots.length} active folders` : 'Configure docs root'}
+              aria-label={isMultiRoot ? `${activeRoots.length} active folders` : 'Configure docs root'}
             >
               <FolderCog size={17} />
+              {isMultiRoot && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                  {activeRoots.length}
+                </span>
+              )}
             </button>
             {showRootPopover && (() => {
               const wsQuery = workspaceSearch.trim().toLowerCase();
@@ -668,36 +750,51 @@ function App() {
               const filteredWorkspaces = wsQuery
                 ? workspaces.filter((ws) => ws.toLowerCase().includes(wsQuery))
                 : workspaces;
-              const hasInactive = workspaces.some((ws) => ws !== searchStatus?.docs_root);
-              const activeName = searchStatus?.docs_root
+              const inactiveCount = workspaces.filter((ws) => !activeRootPaths.has(ws)).length;
+              const hasInactive = inactiveCount > 0;
+              const activeName = isMultiRoot
+                ? `${activeRoots.length} active folders`
+                : searchStatus?.docs_root
                 ? searchStatus.docs_root.split(/[\\/]/).filter(Boolean).pop() || searchStatus.docs_root
                 : 'Default';
 
               return (
                 <div className="absolute right-0 mt-2 w-80 sm:w-96 p-3 bg-white dark:bg-slate-900 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 z-40">
-                  {/* Primary Header Row: Active Workspace + Browse */}
+                  {/* Primary Header Row: Active Workspace(s) + Browse / Add */}
                   <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
                     <div className="min-w-0">
                       <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
-                        Workspace
+                        {isMultiRoot ? 'Workspaces' : 'Workspace'}
                       </div>
                       <div
                         className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate"
-                        title={searchStatus?.docs_root || ''}
+                        title={activeRoots.map((r) => r.path).join('\n')}
                       >
                         {activeName}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handlePickWorkspace}
-                      disabled={isPickingFolder}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-colors disabled:opacity-50 shrink-0"
-                      title="Open Finder / Explorer folder picker"
-                    >
-                      <FolderOpen size={13} />
-                      {isPickingFolder ? 'Opening...' : 'Browse...'}
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handlePickWorkspace('add')}
+                        disabled={isPickingFolder}
+                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors disabled:opacity-50"
+                        title="Add another folder to search and browse alongside active folder(s)"
+                      >
+                        <FolderPlus size={13} />
+                        Add
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handlePickWorkspace('switch')}
+                        disabled={isPickingFolder}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-colors disabled:opacity-50"
+                        title="Switch to a single folder"
+                      >
+                        <FolderOpen size={13} />
+                        {isPickingFolder ? 'Opening...' : 'Browse...'}
+                      </button>
+                    </div>
                   </div>
 
                   {/* Filter (shown when 4+ saved workspaces) */}
@@ -740,7 +837,7 @@ function App() {
                     <div className="mt-2 space-y-1 max-h-56 overflow-y-auto">
                       {filteredWorkspaces.length > 0 ? (
                         filteredWorkspaces.map((ws) => {
-                          const isActive = ws === searchStatus?.docs_root;
+                          const isActive = activeRootPaths.has(ws);
                           const parts = ws.split(/[\\/]/).filter(Boolean);
                           const base = parts.pop() || ws;
                           const parent = parts.pop();
@@ -751,7 +848,7 @@ function App() {
                           return (
                             <div
                               key={ws}
-                              className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs group transition-colors ${
+                              className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs group transition-colors ${
                                 isActive
                                   ? 'bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300'
                                   : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
@@ -761,7 +858,7 @@ function App() {
                                 type="button"
                                 onClick={() => switchWorkspace(ws)}
                                 className="flex items-center gap-2 flex-1 min-w-0 text-left"
-                                title={ws}
+                                title={isActive ? `${ws} (Active — click to focus solo)` : `${ws} (Click to switch)`}
                               >
                                 <Folder size={13} className="shrink-0 opacity-75" />
                                 <div className="min-w-0 flex-1">
@@ -771,12 +868,34 @@ function App() {
                                 {isActive && <Check size={13} className="text-blue-500 shrink-0" />}
                               </button>
                               {!isActive && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => addWorkspace(ws)}
+                                    className="p-1 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 opacity-0 group-hover:opacity-100 rounded transition-opacity"
+                                    title="Add alongside active folder(s)"
+                                    aria-label={`Add ${label} to active folders`}
+                                  >
+                                    <Plus size={12} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeWorkspace(ws)}
+                                    className="p-1 text-slate-400 hover:text-red-500 opacity-0 group-hover:opacity-100 rounded transition-opacity"
+                                    title="Remove from saved list"
+                                    aria-label={`Remove ${label}`}
+                                  >
+                                    <X size={12} />
+                                  </button>
+                                </>
+                              )}
+                              {isActive && isMultiRoot && (
                                 <button
                                   type="button"
-                                  onClick={() => removeWorkspace(ws)}
-                                  className="p-1 text-slate-400 hover:text-red-500 opacity-0 group-hover:opacity-100 rounded transition-opacity"
-                                  title="Remove from saved list"
-                                  aria-label={`Remove ${label}`}
+                                  onClick={() => removeActiveRoot(ws)}
+                                  className="p-1 text-blue-500/70 hover:text-red-500 opacity-0 group-hover:opacity-100 rounded transition-opacity"
+                                  title="Remove from active view"
+                                  aria-label={`Unmount ${label}`}
                                 >
                                   <X size={12} />
                                 </button>
@@ -809,6 +928,14 @@ function App() {
                       />
                       <button
                         type="button"
+                        onClick={() => addWorkspace(docsRootInput)}
+                        className="px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-medium transition-colors"
+                        title="Add alongside active folder(s)"
+                      >
+                        + Add
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => switchWorkspace(docsRootInput)}
                         className="px-3 py-1.5 bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 dark:hover:bg-slate-600 text-white rounded-lg text-xs font-medium transition-colors"
                       >
@@ -831,9 +958,9 @@ function App() {
                         type="button"
                         onClick={clearInactiveWorkspaces}
                         className="text-slate-400 hover:text-red-500 dark:hover:text-red-400 font-medium transition-colors"
-                        title="Remove all saved workspaces except the active one"
+                        title="Remove all saved workspaces that are not currently active"
                       >
-                        Clear inactive ({workspaces.length - (workspaces.includes(searchStatus?.docs_root) ? 1 : 0)})
+                        Clear inactive ({inactiveCount})
                       </button>
                     )}
                   </div>
@@ -900,6 +1027,7 @@ function App() {
                   onCreateEntry={handleCreateEntry}
                   onRenameEntry={handleRenameEntry}
                   onDeleteEntry={handleDeleteEntry}
+                  onRemoveRoot={removeActiveRoot}
                 />
               </Panel>
               <PanelResizeHandle className="no-print" />
