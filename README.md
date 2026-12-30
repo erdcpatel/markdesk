@@ -42,9 +42,19 @@ A modern, local-first Markdown documentation viewer and editor for **Windows & m
 ### Prerequisites
 
 - **Python 3.13+** (SQLite with FTS5 recommended; automatic fallback if unavailable)
-- **Node.js 18+** and npm
+- **Node.js 18+** and npm *(only needed for frontend development/rebuilding from source)*
 
-### Install from PyPI (Recommended)
+### Run Instantly with `uvx` (No Install)
+
+```bash
+# Try the interactive demo workspace with zero setup
+uvx markdesk --demo
+
+# Open your own markdown folder (defaults to current directory)
+uvx markdesk --docs /path/to/your/docs
+```
+
+### Install from PyPI
 
 ```bash
 pip install markdesk
@@ -56,7 +66,7 @@ markdesk --demo
 markdesk --docs /path/to/your/docs
 ```
 
-*(Requires Python 3.13+. No Node.js or npm needed — the UI and demo docs are bundled inside the wheel.)*
+*(Requires Python 3.13+. No Node.js or npm needed — the UI and demo docs are bundled inside the wheel. Also supports `pip install --upgrade markdesk` for upgrades.)*
 
 #### CLI Options
 
