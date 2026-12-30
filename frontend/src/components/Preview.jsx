@@ -29,6 +29,8 @@ import {
   Lightbulb,
   AlertCircle,
   ShieldAlert,
+  ArrowLeft,
+  ArrowRight,
 } from 'lucide-react';
 
 const EXTENDED_TASK_MARKERS = {
@@ -445,6 +447,13 @@ export default function Preview({
   searchMatch = null,
   onClearSearchMatch = null,
   onOpenRelativeFile = null,
+  canGoBack = false,
+  canGoForward = false,
+  onGoBack = null,
+  onGoForward = null,
+  scrollGetterRef = null,
+  restoreScroll = null,
+  onClearRestoreScroll = null,
 }) {
   const [fullscreenImage, setFullscreenImage] = useState(null);
   const [activeHeadingId, setActiveHeadingId] = useState(null);
@@ -462,6 +471,28 @@ export default function Preview({
   const scrollRef = useRef(null);
   const articleRef = useRef(null);
   const exportMenuRef = useRef(null);
+
+  // Expose live scroll position getter so parent can save it before navigation jumps
+  useEffect(() => {
+    if (!scrollGetterRef) return;
+    scrollGetterRef.current = () => scrollRef.current?.scrollTop ?? 0;
+    return () => {
+      if (scrollGetterRef) scrollGetterRef.current = null;
+    };
+  }, [scrollGetterRef]);
+
+  // Restore scroll position when navigating Back / Forward across files
+  useEffect(() => {
+    if (!restoreScroll || !metadata?.path || restoreScroll.path !== metadata.path) return;
+    const targetTop = restoreScroll.scrollTop ?? 0;
+    const raf1 = requestAnimationFrame(() => {
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = targetTop;
+      }
+      if (onClearRestoreScroll) onClearRestoreScroll();
+    });
+    return () => cancelAnimationFrame(raf1);
+  }, [restoreScroll, metadata?.path, onClearRestoreScroll]);
 
   const currentWidthOption =
     READING_WIDTH_OPTIONS.find((o) => o.id === readingWidth) || READING_WIDTH_OPTIONS[0];
@@ -805,7 +836,32 @@ export default function Preview({
           {/* Document Meta Strip */}
           {metadata && (
             <div className="mb-6 pb-4 border-b border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400 no-print">
-              <div className="flex items-center gap-1 flex-wrap font-mono text-[11.5px]">
+              <div className="flex items-center gap-1 flex-wrap font-mono text-[11.5px] min-w-0">
+                {(onGoBack || onGoForward) && (
+                  <div className="inline-flex items-center gap-0.5 mr-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={onGoBack}
+                      disabled={!canGoBack}
+                      className="p-1 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                      title="Back (⌘[ or Alt+←)"
+                      aria-label="Go back"
+                    >
+                      <ArrowLeft size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onGoForward}
+                      disabled={!canGoForward}
+                      className="p-1 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                      title="Forward (⌘] or Alt+→)"
+                      aria-label="Go forward"
+                    >
+                      <ArrowRight size={13} />
+                    </button>
+                    <span className="w-px h-3.5 bg-slate-200 dark:bg-slate-700 ml-1" />
+                  </div>
+                )}
                 {breadcrumbs.map((segment, i) => (
                   <React.Fragment key={i}>
                     {i > 0 && <ChevronRight size={12} className="text-slate-300 dark:text-slate-600" />}

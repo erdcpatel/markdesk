@@ -74,6 +74,8 @@ function App() {
   const [activeTabId, setActiveTabId] = useState(null);
   const [recentFiles, setRecentFiles] = useState(() => loadJson(STORAGE_KEYS.recentFiles, []));
   const [pendingSearchMatch, setPendingSearchMatch] = useState(null);
+  const [navHistory, setNavHistory] = useState({ entries: [], index: -1 });
+  const [restoreScroll, setRestoreScroll] = useState(null);
   const [isEditMode, setIsEditMode] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
     try {
@@ -94,7 +96,33 @@ function App() {
   const popoverRef = useRef(null);
   const tabsRef = useRef(tabs);
   const sessionRestoredRef = useRef(false);
+  const scrollGetterRef = useRef(null);
+  const navHistoryRef = useRef(navHistory);
   tabsRef.current = tabs;
+  navHistoryRef.current = navHistory;
+
+  const MAX_NAV_HISTORY = 50;
+
+  const recordNavigation = useCallback((nextPath) => {
+    if (!nextPath) return;
+    const currentScroll = scrollGetterRef.current ? scrollGetterRef.current() : 0;
+    setNavHistory((prev) => {
+      const entries = prev.entries.slice();
+      if (prev.index >= 0 && entries[prev.index]) {
+        entries[prev.index] = { ...entries[prev.index], scrollTop: currentScroll };
+      }
+      if (prev.index >= 0 && entries[prev.index]?.path === nextPath) {
+        return { entries, index: prev.index };
+      }
+      const trimmed = entries.slice(0, prev.index + 1);
+      trimmed.push({ path: nextPath, scrollTop: 0 });
+      const finalEntries =
+        trimmed.length > MAX_NAV_HISTORY
+          ? trimmed.slice(trimmed.length - MAX_NAV_HISTORY)
+          : trimmed;
+      return { entries: finalEntries, index: finalEntries.length - 1 };
+    });
+  }, []);
 
   // Sync dark mode class on <html>
   useEffect(() => {
@@ -248,6 +276,7 @@ function App() {
             ? savedActive
             : loaded[0].path;
           setActiveTabId(nextActive);
+          setNavHistory({ entries: [{ path: nextActive, scrollTop: 0 }], index: 0 });
         }
         sessionRestoredRef.current = true;
       }
@@ -339,15 +368,20 @@ function App() {
   }, [showRootPopover]);
 
   const openFile = useCallback(
-    async (fileItem, searchMatch = null) => {
+    async (fileItem, searchMatch = null, options = {}) => {
+      const { skipHistory = false } = options;
       const existing = tabsRef.current.find((t) => t.path === fileItem.path);
       if (existing) {
+        if (!skipHistory) {
+          recordNavigation(existing.path);
+          if (!searchMatch) setRestoreScroll({ path: existing.path, scrollTop: 0, ts: Date.now() });
+        }
         setActiveTabId(existing.path);
         recordRecent(existing);
         if (searchMatch) {
           setPendingSearchMatch({ ...searchMatch, path: existing.path, ts: Date.now() });
         }
-        return;
+        return true;
       }
 
       try {
@@ -363,6 +397,10 @@ function App() {
           originalContent: res.data.content,
         };
 
+        if (!skipHistory) {
+          recordNavigation(newTab.path);
+          if (!searchMatch) setRestoreScroll({ path: newTab.path, scrollTop: 0, ts: Date.now() });
+        }
         setTabs((prev) => {
           if (prev.find((t) => t.path === newTab.path)) return prev;
           return [...prev, newTab];
@@ -374,13 +412,61 @@ function App() {
         if (searchMatch) {
           setPendingSearchMatch({ ...searchMatch, path: newTab.path, ts: Date.now() });
         }
+        return true;
       } catch (e) {
-        console.error('Failed to open file', e);
-        toast.error(e.response?.data?.detail || 'Failed to open file');
+        if (!options.silent) {
+          console.error('Failed to open file', e);
+          toast.error(e.response?.data?.detail || 'Failed to open file');
+        }
+        return false;
       }
     },
-    [recordRecent]
+    [recordRecent, recordNavigation]
   );
+
+  const navigateHistory = useCallback(
+    async (direction) => {
+      const { entries, index } = navHistoryRef.current;
+      if (entries.length === 0 || index < 0) return;
+
+      const currentScroll = scrollGetterRef.current ? scrollGetterRef.current() : 0;
+      const updatedEntries = entries.slice();
+      if (updatedEntries[index]) {
+        updatedEntries[index] = { ...updatedEntries[index], scrollTop: currentScroll };
+      }
+
+      let targetIdx = index + direction;
+      while (targetIdx >= 0 && targetIdx < updatedEntries.length) {
+        const target = updatedEntries[targetIdx];
+        const ok = await openFile(
+          { path: target.path, name: target.path.split(/[\\/]/).pop() },
+          null,
+          { skipHistory: true, silent: true }
+        );
+        if (ok) {
+          setNavHistory({ entries: updatedEntries, index: targetIdx });
+          setRestoreScroll({ path: target.path, scrollTop: target.scrollTop ?? 0, ts: Date.now() });
+          return;
+        }
+        targetIdx += direction;
+      }
+    },
+    [openFile]
+  );
+
+  const handleGoBack = useCallback(() => navigateHistory(-1), [navigateHistory]);
+  const handleGoForward = useCallback(() => navigateHistory(1), [navigateHistory]);
+
+  const handleTabClick = useCallback(
+    (path) => {
+      recordNavigation(path);
+      setActiveTabId(path);
+    },
+    [recordNavigation]
+  );
+
+  const canGoBack = navHistory.index > 0;
+  const canGoForward = navHistory.index >= 0 && navHistory.index < navHistory.entries.length - 1;
 
   const handleOpenRelativeFile = useCallback(
     (relativePath, hash = '') => {
@@ -580,11 +666,21 @@ function App() {
           e.preventDefault();
           setIsEditMode((prev) => !prev);
         }
+      } else if ((e.metaKey && e.key === '[') || (e.altKey && e.key === 'ArrowLeft')) {
+        if (navHistoryRef.current.index > 0) {
+          e.preventDefault();
+          handleGoBack();
+        }
+      } else if ((e.metaKey && e.key === ']') || (e.altKey && e.key === 'ArrowRight')) {
+        if (navHistoryRef.current.index < navHistoryRef.current.entries.length - 1) {
+          e.preventDefault();
+          handleGoForward();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeTabId, isEditMode, saveFile]);
+  }, [activeTabId, isEditMode, saveFile, handleGoBack, handleGoForward]);
 
   const switchWorkspace = useCallback(
     async (folderPath) => {
@@ -598,6 +694,8 @@ function App() {
         localStorage.removeItem(STORAGE_KEYS.docsRoot);
         setTabs([]);
         setActiveTabId(null);
+        setNavHistory({ entries: [], index: -1 });
+        setRestoreScroll(null);
         setIsEditMode(false);
         setPendingSearchMatch(null);
         setDocsRootInput('');
@@ -1124,7 +1222,7 @@ function App() {
                   <TabBar
                     tabs={tabs}
                     activeTabId={activeTabId}
-                    onTabClick={setActiveTabId}
+                    onTabClick={handleTabClick}
                     onCloseTab={closeTab}
                   />
 
@@ -1146,6 +1244,13 @@ function App() {
                           isDark={isDark}
                           showToc={false}
                           onOpenRelativeFile={handleOpenRelativeFile}
+                          canGoBack={canGoBack}
+                          canGoForward={canGoForward}
+                          onGoBack={handleGoBack}
+                          onGoForward={handleGoForward}
+                          scrollGetterRef={scrollGetterRef}
+                          restoreScroll={restoreScroll}
+                          onClearRestoreScroll={() => setRestoreScroll(null)}
                         />
                       </Panel>
                     </PanelGroup>
@@ -1159,6 +1264,13 @@ function App() {
                         searchMatch={activeSearchMatch}
                         onClearSearchMatch={() => setPendingSearchMatch(null)}
                         onOpenRelativeFile={handleOpenRelativeFile}
+                        canGoBack={canGoBack}
+                        canGoForward={canGoForward}
+                        onGoBack={handleGoBack}
+                        onGoForward={handleGoForward}
+                        scrollGetterRef={scrollGetterRef}
+                        restoreScroll={restoreScroll}
+                        onClearRestoreScroll={() => setRestoreScroll(null)}
                       />
                     </div>
                   )}
