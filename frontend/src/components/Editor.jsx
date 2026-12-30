@@ -1,7 +1,7 @@
 import React from 'react';
 import Editor, { loader } from '@monaco-editor/react';
 
-loader.config({ paths: { vs: 'https://cdn.jsdelivr.net/npm/monaco-editor@0.43.0/min/vs' } });
+loader.config({ paths: { vs: '/monaco/vs' } });
 
 export default function CodeEditor({ value, onChange, onSave, language = 'markdown', isDark = false }) {
   const handleMount = (editor, monaco) => {
