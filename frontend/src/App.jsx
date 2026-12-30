@@ -84,6 +84,7 @@ function App() {
       return false;
     }
   });
+  const [pendingClose, setPendingClose] = useState(null); // { mode: 'single' | 'others' | 'all', path?, count, label }
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [searchStatus, setSearchStatus] = useState(null);
   const [isReindexing, setIsReindexing] = useState(false);
@@ -259,6 +260,8 @@ function App() {
             name: res.data.name,
             path: res.data.path,
             relative_path: res.data.relative_path,
+            root_path: res.data.root_path,
+            root_name: res.data.root_name,
             word_count: res.data.word_count,
             reading_time_min: res.data.reading_time_min,
             modified_at: res.data.modified_at,
@@ -390,6 +393,8 @@ function App() {
           name: res.data.name || fileItem.name,
           path: res.data.path || fileItem.path,
           relative_path: res.data.relative_path || fileItem.relative_path || fileItem.name,
+          root_path: res.data.root_path || fileItem.root_path,
+          root_name: res.data.root_name || fileItem.root_name,
           word_count: res.data.word_count,
           reading_time_min: res.data.reading_time_min,
           modified_at: res.data.modified_at,
@@ -469,20 +474,90 @@ function App() {
   const canGoForward = navHistory.index >= 0 && navHistory.index < navHistory.entries.length - 1;
 
   const handleOpenRelativeFile = useCallback(
-    (relativePath, hash = '') => {
+    (relativePath, hash = '', rootPath = '') => {
       const matchInfo = hash ? { heading: hash.replace(/-/g, ' '), highlights: [] } : null;
-      openFile({ path: relativePath, name: relativePath.split('/').pop(), relative_path: relativePath }, matchInfo);
+      const cleanRoot = rootPath ? String(rootPath).replace(/\\/g, '/').replace(/\/+$/, '') : '';
+      const targetPath = cleanRoot ? `${cleanRoot}/${relativePath}` : relativePath;
+      openFile(
+        {
+          path: targetPath,
+          name: relativePath.split(/[\\/]/).pop(),
+          relative_path: relativePath,
+          root_path: rootPath || undefined,
+        },
+        matchInfo
+      );
     },
     [openFile]
   );
 
+  // Warn before closing/refreshing the browser tab if any open file has unsaved edits
+  useEffect(() => {
+    const hasUnsaved = tabs.some((t) => t.content !== t.originalContent);
+    if (!hasUnsaved) return;
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [tabs]);
+
+  const forceCloseTab = useCallback((path) => {
+    setTabs((prev) => {
+      const newTabs = prev.filter((t) => t.path !== path);
+      setActiveTabId((curr) => {
+        if (curr !== path) return curr;
+        setIsEditMode(false);
+        return newTabs.length > 0 ? newTabs[newTabs.length - 1].path : null;
+      });
+      return newTabs;
+    });
+  }, []);
+
   const closeTab = (path) => {
-    const newTabs = tabs.filter((t) => t.path !== path);
-    setTabs(newTabs);
-    if (activeTabId === path) {
-      setActiveTabId(newTabs.length > 0 ? newTabs[newTabs.length - 1].path : null);
+    const target = tabs.find((t) => t.path === path);
+    if (target && target.content !== target.originalContent) {
+      setPendingClose({ mode: 'single', path, count: 1, label: target.name });
+      return;
+    }
+    forceCloseTab(path);
+  };
+
+  const closeOtherTabs = () => {
+    if (!activeTabId) return;
+    const others = tabs.filter((t) => t.path !== activeTabId);
+    const dirtyCount = others.filter((t) => t.content !== t.originalContent).length;
+    if (dirtyCount > 0) {
+      setPendingClose({ mode: 'others', count: dirtyCount, label: `${dirtyCount} other tab${dirtyCount > 1 ? 's' : ''}` });
+      return;
+    }
+    setTabs((prev) => prev.filter((t) => t.path === activeTabId));
+  };
+
+  const closeAllTabs = () => {
+    const dirtyCount = tabs.filter((t) => t.content !== t.originalContent).length;
+    if (dirtyCount > 0) {
+      setPendingClose({ mode: 'all', count: dirtyCount, label: `${dirtyCount} unsaved tab${dirtyCount > 1 ? 's' : ''}` });
+      return;
+    }
+    setTabs([]);
+    setActiveTabId(null);
+    setIsEditMode(false);
+  };
+
+  const confirmPendingClose = () => {
+    if (!pendingClose) return;
+    if (pendingClose.mode === 'single' && pendingClose.path) {
+      forceCloseTab(pendingClose.path);
+    } else if (pendingClose.mode === 'others') {
+      setTabs((prev) => prev.filter((t) => t.path === activeTabId));
+    } else if (pendingClose.mode === 'all') {
+      setTabs([]);
+      setActiveTabId(null);
       setIsEditMode(false);
     }
+    setPendingClose(null);
   };
 
   const updateContent = (newContent) => {
@@ -528,6 +603,8 @@ function App() {
             name: res.data.name,
             path: res.data.path,
             relative_path: res.data.relative_path,
+            root_path: res.data.root_path,
+            root_name: res.data.root_name,
             word_count: res.data.word_count,
             reading_time_min: res.data.reading_time_min,
             modified_at: res.data.modified_at,
@@ -1224,6 +1301,8 @@ function App() {
                     activeTabId={activeTabId}
                     onTabClick={handleTabClick}
                     onCloseTab={closeTab}
+                    onCloseOthers={closeOtherTabs}
+                    onCloseAll={closeAllTabs}
                   />
 
                   {isEditMode ? (
@@ -1341,6 +1420,45 @@ function App() {
         onSearch={handleSearch}
         searchStatus={searchStatus}
       />
+
+      {/* Unsaved Changes Confirmation Modal */}
+      {pendingClose && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm"
+          onClick={() => setPendingClose(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
+              Discard unsaved changes?
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 leading-relaxed">
+              <span className="font-mono text-slate-800 dark:text-slate-200 font-medium">
+                {pendingClose.label}
+              </span>{' '}
+              {pendingClose.count > 1 ? 'have' : 'has'} unsaved edits. Closing will discard those changes.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingClose(null)}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+              >
+                Keep editing
+              </button>
+              <button
+                type="button"
+                onClick={confirmPendingClose}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-600 hover:bg-amber-700 text-white"
+              >
+                Discard &amp; close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

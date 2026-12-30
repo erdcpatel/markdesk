@@ -118,7 +118,7 @@ export function extractHeadings(markdown = '') {
 /**
  * Resolve a markdown image `src` to `/api/asset` if it's a local relative path.
  */
-export function resolveImageSrc(src, fileRelativePath = '') {
+export function resolveImageSrc(src, fileRelativePath = '', rootPath = '') {
   if (!src) return src;
   if (/^(https?:|data:|blob:|\/api\/)/i.test(src)) {
     return src;
@@ -126,6 +126,20 @@ export function resolveImageSrc(src, fileRelativePath = '') {
   const norm = normalizePath(fileRelativePath);
   const dir = norm.includes('/') ? norm.slice(0, norm.lastIndexOf('/')) : '';
   const cleanSrc = normalizePath(src).replace(/^\.\//, '');
-  const combined = dir ? `${dir}/${cleanSrc}` : cleanSrc;
+  const baseParts = dir ? dir.split('/').filter(Boolean) : [];
+  const srcParts = cleanSrc.split('/').filter((s) => s && s !== '.');
+  const stack = [...baseParts];
+  for (const part of srcParts) {
+    if (part === '..') {
+      if (stack.length > 0) stack.pop();
+    } else {
+      stack.push(part);
+    }
+  }
+  const combined = stack.join('/');
+  if (rootPath) {
+    const cleanRoot = normalizePath(rootPath).replace(/\/+$/, '');
+    return `/api/asset?path=${encodeURIComponent(`${cleanRoot}/${combined}`)}`;
+  }
   return `/api/asset?path=${encodeURIComponent(combined)}`;
 }

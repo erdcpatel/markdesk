@@ -31,6 +31,8 @@ import {
   ShieldAlert,
   ArrowLeft,
   ArrowRight,
+  ListTree,
+  Hash,
 } from 'lucide-react';
 
 const EXTENDED_TASK_MARKERS = {
@@ -433,6 +435,7 @@ function extractTextFromChildren(children) {
 }
 
 const READING_WIDTH_KEY = 'mdReader.readingWidth';
+const TOC_COLLAPSED_KEY = 'mdReader.tocCollapsed';
 const READING_WIDTH_OPTIONS = [
   { id: 'standard', label: 'Standard', maxWidth: 'max-w-4xl', title: 'Standard reading width (896px) — click for Wide' },
   { id: 'wide', label: 'Wide', maxWidth: 'max-w-6xl', title: 'Wide reading width (1152px) — click for Full' },
@@ -460,6 +463,14 @@ export default function Preview({
   const [copiedMd, setCopiedMd] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [copiedHeadingId, setCopiedHeadingId] = useState(null);
+  const [isTocCollapsed, setIsTocCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(TOC_COLLAPSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [readingWidth, setReadingWidth] = useState(() => {
     try {
       const saved = localStorage.getItem(READING_WIDTH_KEY);
@@ -643,6 +654,18 @@ export default function Preview({
     }
   };
 
+  const toggleTocCollapsed = () => {
+    setIsTocCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(TOC_COLLAPSED_KEY, next ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
   // Heading ID de-duplication tracker per render pass
   const headingSeen = new Map();
   const makeHeadingComponent = (Tag) => {
@@ -652,9 +675,29 @@ export default function Preview({
       const count = headingSeen.get(base) || 0;
       headingSeen.set(base, count + 1);
       const id = count === 0 ? base : `${base}-${count}`;
+      const isCopied = copiedHeadingId === id;
       return (
-        <Tag id={id} {...props}>
+        <Tag id={id} className="group/heading scroll-mt-4" {...props}>
           {children}
+          <button
+            type="button"
+            onClick={async (e) => {
+              e.stopPropagation();
+              handleNavigate(id);
+              try {
+                await navigator.clipboard.writeText(`#${id}`);
+                setCopiedHeadingId(id);
+                setTimeout(() => setCopiedHeadingId((curr) => (curr === id ? null : curr)), 1500);
+              } catch {
+                // Clipboard unavailable
+              }
+            }}
+            className="ml-2 inline-flex items-center align-middle opacity-0 group-hover/heading:opacity-100 focus:opacity-100 text-slate-400 hover:text-blue-500 dark:hover:text-blue-400 transition-opacity no-print"
+            title={isCopied ? 'Copied anchor!' : `Copy link to #${id}`}
+            aria-label={`Copy link to ${text}`}
+          >
+            {isCopied ? <Check size={14} className="text-emerald-500" /> : <Hash size={14} />}
+          </button>
         </Tag>
       );
     };
@@ -708,7 +751,7 @@ export default function Preview({
               if (resolved.isAnchorOnly && resolved.hash) {
                 handleNavigate(slugifyHeading(resolved.hash));
               } else if (onOpenRelativeFile) {
-                onOpenRelativeFile(resolved.relativePath, resolved.hash);
+                onOpenRelativeFile(resolved.relativePath, resolved.hash, metadata?.root_path || '');
               }
             }}
             {...props}
@@ -724,7 +767,7 @@ export default function Preview({
       );
     },
     img({ src, alt, ...props }) {
-      const resolvedSrc = resolveImageSrc(src, metadata?.relative_path || '');
+      const resolvedSrc = resolveImageSrc(src, metadata?.relative_path || '', metadata?.root_path || '');
       return (
         <span className="relative inline-block group my-4">
           <img
@@ -901,6 +944,18 @@ export default function Preview({
                   <MoveHorizontal size={12} />
                   <span className="hidden sm:inline">{currentWidthOption.label}</span>
                 </button>
+                {showToc && isTocCollapsed && headings.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={toggleTocCollapsed}
+                    className="hidden xl:inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
+                    title="Show On This Page panel"
+                    aria-label="Show On This Page panel"
+                  >
+                    <ListTree size={12} />
+                    <span>Outline</span>
+                  </button>
+                )}
                 <span className="w-px h-3.5 bg-slate-200 dark:bg-slate-700" />
                 <div className="relative" ref={exportMenuRef}>
                   <button
@@ -976,11 +1031,12 @@ export default function Preview({
         </div>
       </div>
 
-      {showToc && (
+      {showToc && !isTocCollapsed && (
         <TableOfContents
           headings={headings}
           activeId={activeHeadingId}
           onNavigate={handleNavigate}
+          onCollapse={toggleTocCollapsed}
         />
       )}
 

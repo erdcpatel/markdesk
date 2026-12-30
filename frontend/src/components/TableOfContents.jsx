@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ListTree, WrapText } from 'lucide-react';
+import { ListTree, WrapText, PanelRightClose } from 'lucide-react';
 
 const TOC_WIDTH_KEY = 'mdReader.tocWidth';
 const TOC_WRAP_KEY = 'mdReader.tocWrap';
@@ -7,7 +7,7 @@ const DEFAULT_WIDTH = 240;
 const MIN_WIDTH = 200;
 const MAX_WIDTH = 460;
 
-export default function TableOfContents({ headings, activeId, onNavigate }) {
+export default function TableOfContents({ headings, activeId, onNavigate, onCollapse }) {
   const [width, setWidth] = useState(() => {
     try {
       const saved = Number(localStorage.getItem(TOC_WIDTH_KEY));
@@ -109,20 +109,33 @@ export default function TableOfContents({ headings, activeId, onNavigate }) {
           <ListTree size={13} className="shrink-0" />
           <span className="truncate">On This Page</span>
         </div>
-        <button
-          type="button"
-          onClick={toggleWrap}
-          aria-pressed={wrapText}
-          title={wrapText ? 'Truncate long headings' : 'Wrap long headings'}
-          aria-label={wrapText ? 'Truncate long headings' : 'Wrap long headings'}
-          className={`p-1 rounded transition-colors shrink-0 ${
-            wrapText
-              ? 'bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400'
-              : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
-          }`}
-        >
-          <WrapText size={13} />
-        </button>
+        <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={toggleWrap}
+            aria-pressed={wrapText}
+            title={wrapText ? 'Truncate long headings' : 'Wrap long headings'}
+            aria-label={wrapText ? 'Truncate long headings' : 'Wrap long headings'}
+            className={`p-1 rounded transition-colors shrink-0 ${
+              wrapText
+                ? 'bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+            }`}
+          >
+            <WrapText size={13} />
+          </button>
+          {onCollapse && (
+            <button
+              type="button"
+              onClick={onCollapse}
+              title="Hide On This Page panel"
+              aria-label="Hide On This Page panel"
+              className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors shrink-0"
+            >
+              <PanelRightClose size={13} />
+            </button>
+          )}
+        </div>
       </div>
 
       <nav className="space-y-1">
