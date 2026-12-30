@@ -581,13 +581,20 @@ export default function Sidebar({
               searchStatus?.fts5_available ? 'bg-emerald-500' : 'bg-amber-400'
             }`}
           />
-          <span className="truncate">
+          <span
+            className="truncate"
+            title={
+              searchStatus?.fts5_available
+                ? `Indexed with SQLite FTS5 (${searchStatus.indexed_files} docs)${searchStatus.watcher_active ? ' · Live auto-sync active' : ''}`
+                : 'Searching files directly on disk'
+            }
+          >
             {searchStatus?.fts5_available
-              ? `FTS5 · ${
+              ? `${
                   (searchStatus?.root_count || 1) > 1
                     ? `${searchStatus.root_count} folders · `
                     : ''
-                }${searchStatus.indexed_files} indexed${searchStatus.watcher_active ? ' · Live' : ''}`
+                }${searchStatus.indexed_files} ${searchStatus.indexed_files === 1 ? 'doc' : 'docs'}${searchStatus.watcher_active ? ' · Live' : ''}`
               : 'Live file scan'}
           </span>
         </div>

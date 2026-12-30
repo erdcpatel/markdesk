@@ -31,11 +31,26 @@ import './index.css';
 const STORAGE_KEYS = {
   docsRoot: 'docsRoot',
   workspaces: 'mdReader.workspaces',
+  activeRoots: 'mdReader.activeRoots',
   theme: 'theme',
   openTabs: 'mdReader.openTabs',
   activeTab: 'mdReader.activeTab',
   recentFiles: 'mdReader.recentFiles',
+  sidebarCollapsed: 'mdReader.sidebarCollapsed',
 };
+
+function saveActiveRoots(rootsList) {
+  try {
+    const paths = (rootsList || [])
+      .map((r) => (typeof r === 'string' ? r : r?.path))
+      .filter(Boolean);
+    if (paths.length > 0) {
+      localStorage.setItem(STORAGE_KEYS.activeRoots, JSON.stringify(paths));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function loadJson(key, fallback) {
   try {
@@ -60,7 +75,13 @@ function App() {
   const [recentFiles, setRecentFiles] = useState(() => loadJson(STORAGE_KEYS.recentFiles, []));
   const [pendingSearchMatch, setPendingSearchMatch] = useState(null);
   const [isEditMode, setIsEditMode] = useState(false);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.sidebarCollapsed) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [searchStatus, setSearchStatus] = useState(null);
   const [isReindexing, setIsReindexing] = useState(false);
@@ -80,6 +101,15 @@ function App() {
     document.documentElement.classList.toggle('dark', isDark);
     localStorage.setItem(STORAGE_KEYS.theme, isDark ? 'dark' : 'light');
   }, [isDark]);
+
+  // Persist sidebar collapsed state
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.sidebarCollapsed, isSidebarCollapsed ? '1' : '0');
+    } catch {
+      // Ignore storage errors
+    }
+  }, [isSidebarCollapsed]);
 
   // Persist open tabs & active tab
   useEffect(() => {
@@ -132,17 +162,67 @@ function App() {
     fetchTree();
   }, [fetchTree]);
 
-  // Restore previously open tabs once on mount
+  // Restore last active folder(s) (unless running --demo), then restore open tabs once on mount
   useEffect(() => {
-    const savedPaths = loadJson(STORAGE_KEYS.openTabs, []);
-    const savedActive = localStorage.getItem(STORAGE_KEYS.activeTab);
-    if (!Array.isArray(savedPaths) || savedPaths.length === 0) {
-      sessionRestoredRef.current = true;
-      return;
-    }
-
     let cancelled = false;
     (async () => {
+      try {
+        const statusRes = await axios.get('/api/status');
+        const status = statusRes.data || {};
+        if (!cancelled) setSearchStatus(status);
+
+        const isDemoMode = Boolean(status.demo_mode);
+        const currentRoots = (status.roots || []).map((r) => r.path).filter(Boolean);
+        const savedActiveRoots = loadJson(STORAGE_KEYS.activeRoots, []);
+
+        if (!isDemoMode && Array.isArray(savedActiveRoots) && savedActiveRoots.length > 0) {
+          const sameSet =
+            savedActiveRoots.length === currentRoots.length &&
+            savedActiveRoots.every((p, idx) => p === currentRoots[idx]);
+
+          if (!sameSet) {
+            let switched = false;
+            const restored = [];
+            const failed = [];
+            for (const folderPath of savedActiveRoots) {
+              try {
+                if (!switched) {
+                  const res = await axios.post('/api/workspace', { path: folderPath });
+                  switched = true;
+                  restored.push(res.data.docs_root || folderPath);
+                } else {
+                  const res = await axios.post('/api/workspace/add', { path: folderPath });
+                  if (res.data?.added?.path) restored.push(res.data.added.path);
+                }
+              } catch {
+                failed.push(folderPath);
+              }
+            }
+            if (!cancelled && switched) {
+              saveActiveRoots(restored);
+              await fetchTree();
+              await fetchStatus();
+            }
+            if (!cancelled && failed.length > 0) {
+              toast.warning(
+                failed.length === 1
+                  ? `Could not restore folder: ${failed[0]}`
+                  : `Could not restore ${failed.length} saved folders`
+              );
+            }
+          }
+        }
+      } catch {
+        // Backend status check failed; proceed with tab restore attempt
+      }
+
+      const savedPaths = loadJson(STORAGE_KEYS.openTabs, []);
+      const savedActive = localStorage.getItem(STORAGE_KEYS.activeTab);
+      if (!Array.isArray(savedPaths) || savedPaths.length === 0) {
+        sessionRestoredRef.current = true;
+        return;
+      }
+
       const loaded = [];
       for (const p of savedPaths) {
         try {
@@ -513,6 +593,7 @@ function App() {
       try {
         const res = await axios.post('/api/workspace', { path: target });
         const canonical = res.data.docs_root;
+        saveActiveRoots(res.data.roots || [canonical]);
         setDocsRoot('');
         localStorage.removeItem(STORAGE_KEYS.docsRoot);
         setTabs([]);
@@ -572,6 +653,7 @@ function App() {
       try {
         const res = await axios.post('/api/workspace/add', { path: target });
         const addedPath = res.data.added?.path || target;
+        if (res.data.roots) saveActiveRoots(res.data.roots);
         setDocsRootInput('');
         setShowManualPath(false);
         if (res.data.status === 'already_active') {
@@ -598,7 +680,8 @@ function App() {
   const removeActiveRoot = useCallback(
     async (folderPath) => {
       try {
-        await axios.post('/api/workspace/remove', { path: folderPath });
+        const res = await axios.post('/api/workspace/remove', { path: folderPath });
+        if (res.data.roots) saveActiveRoots(res.data.roots);
         setTabs((prev) => {
           const remaining = prev.filter((t) => !t.path.startsWith(folderPath));
           if (remaining.length !== prev.length && activeTabId && !remaining.some((t) => t.path === activeTabId)) {

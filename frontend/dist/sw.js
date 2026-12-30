@@ -4,7 +4,7 @@
  * - Cache-first for immutable hashed static assets (/assets/*) and icons.
  */
 
-const CACHE_NAME = 'markdesk-shell-v2';
+const CACHE_NAME = 'markdesk-shell-v3';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',

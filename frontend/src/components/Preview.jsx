@@ -18,6 +18,10 @@ import {
   Printer,
   Share,
   Link2,
+  MoveHorizontal,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
   AlertTriangle,
   HelpCircle,
   MinusCircle,
@@ -127,33 +131,118 @@ class PreviewErrorBoundary extends React.Component {
   }
 }
 
-const ImageModal = ({ src, alt, onClose }) => {
+const ImageModal = ({ src, alt, isDiagram = false, isDark = false, onClose }) => {
+  const [zoom, setZoom] = useState(1);
+
   useEffect(() => {
     const handleEscape = (e) => {
       if (e.key === 'Escape') onClose();
+      if (e.key === '+' || e.key === '=') setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)));
+      if (e.key === '-') setZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)));
+      if (e.key === '0') setZoom(1);
     };
     document.addEventListener('keydown', handleEscape);
     return () => document.removeEventListener('keydown', handleEscape);
   }, [onClose]);
 
+  const handleWheel = (e) => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.15 : -0.15;
+      setZoom((z) => Math.min(3, Math.max(0.5, +(z + delta).toFixed(2))));
+    }
+  };
+
   return (
     <div
-      className="fixed inset-0 bg-slate-950/90 backdrop-blur-sm z-50 flex items-center justify-center p-6"
+      className={`fixed inset-0 z-50 flex flex-col p-4 sm:p-6 backdrop-blur-sm ${
+        isDark ? 'bg-slate-950/85' : 'bg-slate-900/55'
+      }`}
       onClick={onClose}
+      onWheel={handleWheel}
     >
-      <button
-        onClick={onClose}
-        className="absolute top-5 right-5 p-2.5 bg-white/10 hover:bg-white/20 rounded-full text-white transition-colors"
-        aria-label="Close fullscreen preview"
-      >
-        <X size={20} />
-      </button>
-      <img
-        src={src}
-        alt={alt}
-        className="max-w-full max-h-full object-contain rounded-lg shadow-2xl"
+      {/* Top Toolbar */}
+      <div
+        className="flex items-center justify-between gap-3 mb-3 shrink-0"
         onClick={(e) => e.stopPropagation()}
-      />
+      >
+        <div className="px-3 py-1.5 rounded-lg bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-sm truncate">
+          {alt || 'Preview'}
+        </div>
+        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 shadow-sm">
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)))}
+            className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            title="Zoom out (-)"
+            aria-label="Zoom out"
+          >
+            <ZoomOut size={15} />
+          </button>
+          <span className="min-w-[46px] text-center text-xs font-mono font-medium text-slate-700 dark:text-slate-200 tabular-nums">
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)))}
+            className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            title="Zoom in (+)"
+            aria-label="Zoom in"
+          >
+            <ZoomIn size={15} />
+          </button>
+          {zoom !== 1 && (
+            <button
+              type="button"
+              onClick={() => setZoom(1)}
+              className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              title="Reset zoom (0)"
+              aria-label="Reset zoom"
+            >
+              <RotateCcw size={14} />
+            </button>
+          )}
+          <div className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" />
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/50 dark:hover:text-red-400 transition-colors"
+            title="Close (Esc)"
+            aria-label="Close fullscreen preview"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      </div>
+
+      {/* Scrollable Diagram / Image Canvas */}
+      <div
+        className={`flex-1 min-h-0 overflow-auto rounded-2xl border shadow-2xl flex p-6 sm:p-10 ${
+          isDiagram
+            ? isDark
+              ? 'bg-slate-900 border-slate-700'
+              : 'bg-white border-slate-200'
+            : isDark
+            ? 'bg-slate-900/90 border-slate-700'
+            : 'bg-white/95 border-slate-200'
+        }`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <img
+          src={src}
+          alt={alt}
+          style={{
+            width: isDiagram ? `${Math.round(zoom * 100)}%` : undefined,
+            transform: !isDiagram && zoom !== 1 ? `scale(${zoom})` : undefined,
+            transformOrigin: 'center center',
+          }}
+          className={
+            isDiagram
+              ? 'm-auto max-w-none h-auto min-w-[280px] transition-[width] duration-150'
+              : 'm-auto max-w-full max-h-full object-contain rounded-lg transition-transform duration-150'
+          }
+        />
+      </div>
     </div>
   );
 };
@@ -253,7 +342,7 @@ const MermaidBlock = ({ code, isDark, onImageClick }) => {
     const svgString = serializer.serializeToString(svgElement);
     const svgDataUrl =
       'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgString)));
-    onImageClick({ src: svgDataUrl, alt: 'Mermaid Diagram' });
+    onImageClick({ src: svgDataUrl, alt: 'Mermaid Diagram', isDiagram: true });
   };
 
   const handleCopySource = async (e) => {
@@ -341,6 +430,13 @@ function extractTextFromChildren(children) {
   return '';
 }
 
+const READING_WIDTH_KEY = 'mdReader.readingWidth';
+const READING_WIDTH_OPTIONS = [
+  { id: 'standard', label: 'Standard', maxWidth: 'max-w-4xl', title: 'Standard reading width (896px) — click for Wide' },
+  { id: 'wide', label: 'Wide', maxWidth: 'max-w-6xl', title: 'Wide reading width (1152px) — click for Full' },
+  { id: 'full', label: 'Full', maxWidth: 'max-w-none', title: 'Full screen width — click for Standard' },
+];
+
 export default function Preview({
   content,
   metadata = null,
@@ -355,9 +451,31 @@ export default function Preview({
   const [copiedMd, setCopiedMd] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [readingWidth, setReadingWidth] = useState(() => {
+    try {
+      const saved = localStorage.getItem(READING_WIDTH_KEY);
+      return READING_WIDTH_OPTIONS.some((o) => o.id === saved) ? saved : 'standard';
+    } catch {
+      return 'standard';
+    }
+  });
   const scrollRef = useRef(null);
   const articleRef = useRef(null);
   const exportMenuRef = useRef(null);
+
+  const currentWidthOption =
+    READING_WIDTH_OPTIONS.find((o) => o.id === readingWidth) || READING_WIDTH_OPTIONS[0];
+
+  const cycleReadingWidth = () => {
+    const idx = READING_WIDTH_OPTIONS.findIndex((o) => o.id === readingWidth);
+    const next = READING_WIDTH_OPTIONS[(idx + 1) % READING_WIDTH_OPTIONS.length];
+    setReadingWidth(next.id);
+    try {
+      localStorage.setItem(READING_WIDTH_KEY, next.id);
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   useEffect(() => {
     if (!showExportMenu) return;
@@ -683,7 +801,7 @@ export default function Preview({
         ref={scrollRef}
         className="flex-1 h-full overflow-y-auto px-6 sm:px-10 lg:px-14 py-8 print-container"
       >
-        <div className="max-w-3xl mx-auto">
+        <div className={`${currentWidthOption.maxWidth} mx-auto transition-[max-width] duration-200`}>
           {/* Document Meta Strip */}
           {metadata && (
             <div className="mb-6 pb-4 border-b border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400 no-print">
@@ -716,6 +834,17 @@ export default function Preview({
                     {metadata.reading_time_min} min read
                   </span>
                 )}
+                <span className="w-px h-3.5 bg-slate-200 dark:bg-slate-700" />
+                <button
+                  type="button"
+                  onClick={cycleReadingWidth}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
+                  title={currentWidthOption.title}
+                  aria-label={`Reading width: ${currentWidthOption.label}. Click to change.`}
+                >
+                  <MoveHorizontal size={12} />
+                  <span className="hidden sm:inline">{currentWidthOption.label}</span>
+                </button>
                 <span className="w-px h-3.5 bg-slate-200 dark:bg-slate-700" />
                 <div className="relative" ref={exportMenuRef}>
                   <button
@@ -803,6 +932,8 @@ export default function Preview({
         <ImageModal
           src={fullscreenImage.src}
           alt={fullscreenImage.alt}
+          isDiagram={Boolean(fullscreenImage.isDiagram)}
+          isDark={isDark}
           onClose={() => setFullscreenImage(null)}
         />
       )}

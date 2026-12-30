@@ -2,7 +2,7 @@
 
 A modern, local-first Markdown documentation viewer and editor for **Windows & macOS** with multi-folder workspace switching, live BM25-ranked FTS5 search, a `⌘K` Command Palette, file CRUD, auto-sync, Mermaid diagrams, GFM, KaTeX math, Light/Dark mode, and Print/PDF export.
 
-![MarkDesk](https://img.shields.io/badge/version-0.2.0-blue.svg)
+![MarkDesk](https://img.shields.io/badge/version-0.2.1-blue.svg)
 [![PyPI](https://img.shields.io/pypi/v/markdesk)](https://pypi.org/project/markdesk/)
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
 ![React](https://img.shields.io/badge/React-19.2.0-61DAFB?logo=react)
