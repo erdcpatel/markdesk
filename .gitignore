@@ -25,6 +25,7 @@ Thumbs.db
 .search_index/
 .pids/
 logs/
+frontend/public/monaco/
 
 # Backend virtualenv
 backend/.venv/

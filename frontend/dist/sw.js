@@ -4,7 +4,7 @@
  * - Cache-first for immutable hashed static assets (/assets/*) and icons.
  */
 
-const CACHE_NAME = 'markdesk-shell-v3';
+const CACHE_NAME = 'markdesk-shell-v5';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',
@@ -57,9 +57,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static assets & icons: cache-first, populating cache on miss
+  // Static assets, bundled Monaco editor & icons: cache-first, populating cache on miss
   if (
     url.pathname.startsWith('/assets/') ||
+    url.pathname.startsWith('/monaco/') ||
     /\.(svg|png|woff2?|ttf|webmanifest)$/i.test(url.pathname)
   ) {
     event.respondWith(
@@ -67,7 +68,10 @@ self.addEventListener('fetch', (event) => {
         (cached) =>
           cached ||
           fetch(request).then((response) => {
-            if (response.ok) {
+            if (
+              response.ok &&
+              !(response.headers.get('content-type') || '').includes('text/html')
+            ) {
               const clone = response.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
             }
