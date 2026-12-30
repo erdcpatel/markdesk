@@ -18,6 +18,10 @@ import {
   Printer,
   Share,
   Link2,
+  MoveHorizontal,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
   AlertTriangle,
   HelpCircle,
   MinusCircle,
@@ -25,6 +29,10 @@ import {
   Lightbulb,
   AlertCircle,
   ShieldAlert,
+  ArrowLeft,
+  ArrowRight,
+  ListTree,
+  Hash,
 } from 'lucide-react';
 
 const EXTENDED_TASK_MARKERS = {
@@ -127,39 +135,138 @@ class PreviewErrorBoundary extends React.Component {
   }
 }
 
-const ImageModal = ({ src, alt, onClose }) => {
+const ImageModal = ({ src, alt, isDiagram = false, isDark = false, onClose }) => {
+  const [zoom, setZoom] = useState(1);
+
   useEffect(() => {
     const handleEscape = (e) => {
       if (e.key === 'Escape') onClose();
+      if (e.key === '+' || e.key === '=') setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)));
+      if (e.key === '-') setZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)));
+      if (e.key === '0') setZoom(1);
     };
     document.addEventListener('keydown', handleEscape);
     return () => document.removeEventListener('keydown', handleEscape);
   }, [onClose]);
 
+  const handleWheel = (e) => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.15 : -0.15;
+      setZoom((z) => Math.min(3, Math.max(0.5, +(z + delta).toFixed(2))));
+    }
+  };
+
   return (
     <div
-      className="fixed inset-0 bg-slate-950/90 backdrop-blur-sm z-50 flex items-center justify-center p-6"
+      className={`fixed inset-0 z-50 flex flex-col p-4 sm:p-6 backdrop-blur-sm ${
+        isDark ? 'bg-slate-950/85' : 'bg-slate-900/55'
+      }`}
       onClick={onClose}
+      onWheel={handleWheel}
     >
-      <button
-        onClick={onClose}
-        className="absolute top-5 right-5 p-2.5 bg-white/10 hover:bg-white/20 rounded-full text-white transition-colors"
-        aria-label="Close fullscreen preview"
-      >
-        <X size={20} />
-      </button>
-      <img
-        src={src}
-        alt={alt}
-        className="max-w-full max-h-full object-contain rounded-lg shadow-2xl"
+      {/* Top Toolbar */}
+      <div
+        className="flex items-center justify-between gap-3 mb-3 shrink-0"
         onClick={(e) => e.stopPropagation()}
-      />
+      >
+        <div className="px-3 py-1.5 rounded-lg bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-sm truncate">
+          {alt || 'Preview'}
+        </div>
+        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 shadow-sm">
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)))}
+            className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            title="Zoom out (-)"
+            aria-label="Zoom out"
+          >
+            <ZoomOut size={15} />
+          </button>
+          <span className="min-w-[46px] text-center text-xs font-mono font-medium text-slate-700 dark:text-slate-200 tabular-nums">
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)))}
+            className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            title="Zoom in (+)"
+            aria-label="Zoom in"
+          >
+            <ZoomIn size={15} />
+          </button>
+          {zoom !== 1 && (
+            <button
+              type="button"
+              onClick={() => setZoom(1)}
+              className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              title="Reset zoom (0)"
+              aria-label="Reset zoom"
+            >
+              <RotateCcw size={14} />
+            </button>
+          )}
+          <div className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" />
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/50 dark:hover:text-red-400 transition-colors"
+            title="Close (Esc)"
+            aria-label="Close fullscreen preview"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      </div>
+
+      {/* Scrollable Diagram / Image Canvas */}
+      <div
+        className={`flex-1 min-h-0 overflow-auto rounded-2xl border shadow-2xl flex p-6 sm:p-10 ${
+          isDiagram
+            ? isDark
+              ? 'bg-slate-900 border-slate-700'
+              : 'bg-white border-slate-200'
+            : isDark
+            ? 'bg-slate-900/90 border-slate-700'
+            : 'bg-white/95 border-slate-200'
+        }`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <img
+          src={src}
+          alt={alt}
+          style={{
+            width: isDiagram ? `${Math.round(zoom * 100)}%` : undefined,
+            transform: !isDiagram && zoom !== 1 ? `scale(${zoom})` : undefined,
+            transformOrigin: 'center center',
+          }}
+          className={
+            isDiagram
+              ? 'm-auto max-w-none h-auto min-w-[280px] transition-[width] duration-150'
+              : 'm-auto max-w-full max-h-full object-contain rounded-lg transition-transform duration-150'
+          }
+        />
+      </div>
     </div>
   );
 };
 
 const CodeBlock = ({ language, rawCode, children }) => {
   const [copied, setCopied] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fontSize, setFontSize] = useState(14);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setIsFullscreen(false);
+      if (e.key === '+' || e.key === '=') setFontSize((s) => Math.min(22, s + 1));
+      if (e.key === '-') setFontSize((s) => Math.max(11, s - 1));
+      if (e.key === '0') setFontSize(14);
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => document.removeEventListener('keydown', handleKey);
+  }, [isFullscreen]);
 
   const handleCopy = async () => {
     try {
@@ -172,22 +279,112 @@ const CodeBlock = ({ language, rawCode, children }) => {
   };
 
   return (
-    <div className="my-5 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-900 shadow-sm">
-      <div className="flex items-center justify-between px-4 py-2 bg-slate-800/80 border-b border-slate-700/80 text-xs">
-        <span className="font-mono text-slate-300 lowercase">
-          {language || 'text'}
-        </span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="inline-flex items-center gap-1.5 text-slate-400 hover:text-white transition-colors"
-        >
-          {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
-          {copied ? 'Copied' : 'Copy'}
-        </button>
+    <>
+      <div className="my-5 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-900 shadow-sm">
+        <div className="flex items-center justify-between px-4 py-2 bg-slate-800/80 border-b border-slate-700/80 text-xs">
+          <span className="font-mono text-slate-300 lowercase">
+            {language || 'text'}
+          </span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="inline-flex items-center gap-1.5 text-slate-400 hover:text-white transition-colors"
+            >
+              {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(true)}
+              className="inline-flex items-center gap-1 text-slate-400 hover:text-white transition-colors"
+              title="View code fullscreen"
+              aria-label="View code fullscreen"
+            >
+              <Maximize2 size={13} />
+            </button>
+          </div>
+        </div>
+        <pre className="!border-0 !rounded-none !m-0">{children}</pre>
       </div>
-      <pre className="!border-0 !rounded-none !m-0">{children}</pre>
-    </div>
+
+      {isFullscreen && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col p-4 sm:p-6 bg-slate-950/85 backdrop-blur-sm no-print"
+          onClick={() => setIsFullscreen(false)}
+        >
+          <div
+            className="flex items-center justify-between gap-3 mb-3 shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-slate-200 lowercase shadow-sm">
+              {language || 'text'}
+            </div>
+            <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-900 border border-slate-700 shadow-sm">
+              <button
+                type="button"
+                onClick={() => setFontSize((s) => Math.max(11, s - 1))}
+                className="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800 transition-colors"
+                title="Decrease font size (-)"
+                aria-label="Decrease font size"
+              >
+                <ZoomOut size={15} />
+              </button>
+              <span className="min-w-[40px] text-center text-xs font-mono text-slate-200 tabular-nums">
+                {fontSize}px
+              </span>
+              <button
+                type="button"
+                onClick={() => setFontSize((s) => Math.min(22, s + 1))}
+                className="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800 transition-colors"
+                title="Increase font size (+)"
+                aria-label="Increase font size"
+              >
+                <ZoomIn size={15} />
+              </button>
+              {fontSize !== 14 && (
+                <button
+                  type="button"
+                  onClick={() => setFontSize(14)}
+                  className="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800 transition-colors"
+                  title="Reset font size (0)"
+                  aria-label="Reset font size"
+                >
+                  <RotateCcw size={14} />
+                </button>
+              )}
+              <div className="w-px h-4 bg-slate-700 mx-0.5" />
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs text-slate-200 hover:bg-slate-800 transition-colors"
+              >
+                {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+                {copied ? 'Copied' : 'Copy'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsFullscreen(false)}
+                className="p-1.5 rounded-lg text-slate-300 hover:bg-red-950/60 hover:text-red-400 transition-colors"
+                title="Close (Esc)"
+                aria-label="Close fullscreen code"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="flex-1 min-h-0 overflow-auto rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontSize: `${fontSize}px`, lineHeight: 1.65 }}>
+              {children}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 };
 
@@ -253,7 +450,7 @@ const MermaidBlock = ({ code, isDark, onImageClick }) => {
     const svgString = serializer.serializeToString(svgElement);
     const svgDataUrl =
       'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgString)));
-    onImageClick({ src: svgDataUrl, alt: 'Mermaid Diagram' });
+    onImageClick({ src: svgDataUrl, alt: 'Mermaid Diagram', isDiagram: true });
   };
 
   const handleCopySource = async (e) => {
@@ -341,6 +538,14 @@ function extractTextFromChildren(children) {
   return '';
 }
 
+const READING_WIDTH_KEY = 'mdReader.readingWidth';
+const TOC_COLLAPSED_KEY = 'mdReader.tocCollapsed';
+const READING_WIDTH_OPTIONS = [
+  { id: 'standard', label: 'Standard', maxWidth: 'max-w-4xl', title: 'Standard reading width (896px) — click for Wide' },
+  { id: 'wide', label: 'Wide', maxWidth: 'max-w-6xl', title: 'Wide reading width (1152px) — click for Full' },
+  { id: 'full', label: 'Full', maxWidth: 'max-w-none', title: 'Full screen width — click for Standard' },
+];
+
 export default function Preview({
   content,
   metadata = null,
@@ -349,15 +554,74 @@ export default function Preview({
   searchMatch = null,
   onClearSearchMatch = null,
   onOpenRelativeFile = null,
+  canGoBack = false,
+  canGoForward = false,
+  onGoBack = null,
+  onGoForward = null,
+  scrollGetterRef = null,
+  restoreScroll = null,
+  onClearRestoreScroll = null,
 }) {
   const [fullscreenImage, setFullscreenImage] = useState(null);
   const [activeHeadingId, setActiveHeadingId] = useState(null);
   const [copiedMd, setCopiedMd] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [copiedHeadingId, setCopiedHeadingId] = useState(null);
+  const [isTocCollapsed, setIsTocCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(TOC_COLLAPSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [readingWidth, setReadingWidth] = useState(() => {
+    try {
+      const saved = localStorage.getItem(READING_WIDTH_KEY);
+      return READING_WIDTH_OPTIONS.some((o) => o.id === saved) ? saved : 'standard';
+    } catch {
+      return 'standard';
+    }
+  });
   const scrollRef = useRef(null);
   const articleRef = useRef(null);
   const exportMenuRef = useRef(null);
+
+  // Expose live scroll position getter so parent can save it before navigation jumps
+  useEffect(() => {
+    if (!scrollGetterRef) return;
+    scrollGetterRef.current = () => scrollRef.current?.scrollTop ?? 0;
+    return () => {
+      if (scrollGetterRef) scrollGetterRef.current = null;
+    };
+  }, [scrollGetterRef]);
+
+  // Restore scroll position when navigating Back / Forward across files
+  useEffect(() => {
+    if (!restoreScroll || !metadata?.path || restoreScroll.path !== metadata.path) return;
+    const targetTop = restoreScroll.scrollTop ?? 0;
+    const raf1 = requestAnimationFrame(() => {
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = targetTop;
+      }
+      if (onClearRestoreScroll) onClearRestoreScroll();
+    });
+    return () => cancelAnimationFrame(raf1);
+  }, [restoreScroll, metadata?.path, onClearRestoreScroll]);
+
+  const currentWidthOption =
+    READING_WIDTH_OPTIONS.find((o) => o.id === readingWidth) || READING_WIDTH_OPTIONS[0];
+
+  const cycleReadingWidth = () => {
+    const idx = READING_WIDTH_OPTIONS.findIndex((o) => o.id === readingWidth);
+    const next = READING_WIDTH_OPTIONS[(idx + 1) % READING_WIDTH_OPTIONS.length];
+    setReadingWidth(next.id);
+    try {
+      localStorage.setItem(READING_WIDTH_KEY, next.id);
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   useEffect(() => {
     if (!showExportMenu) return;
@@ -494,6 +758,18 @@ export default function Preview({
     }
   };
 
+  const toggleTocCollapsed = () => {
+    setIsTocCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(TOC_COLLAPSED_KEY, next ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
   // Heading ID de-duplication tracker per render pass
   const headingSeen = new Map();
   const makeHeadingComponent = (Tag) => {
@@ -503,9 +779,29 @@ export default function Preview({
       const count = headingSeen.get(base) || 0;
       headingSeen.set(base, count + 1);
       const id = count === 0 ? base : `${base}-${count}`;
+      const isCopied = copiedHeadingId === id;
       return (
-        <Tag id={id} {...props}>
+        <Tag id={id} className="group/heading scroll-mt-4" {...props}>
           {children}
+          <button
+            type="button"
+            onClick={async (e) => {
+              e.stopPropagation();
+              handleNavigate(id);
+              try {
+                await navigator.clipboard.writeText(`#${id}`);
+                setCopiedHeadingId(id);
+                setTimeout(() => setCopiedHeadingId((curr) => (curr === id ? null : curr)), 1500);
+              } catch {
+                // Clipboard unavailable
+              }
+            }}
+            className="ml-2 inline-flex items-center align-middle opacity-0 group-hover/heading:opacity-100 focus:opacity-100 text-slate-400 hover:text-blue-500 dark:hover:text-blue-400 transition-opacity no-print"
+            title={isCopied ? 'Copied anchor!' : `Copy link to #${id}`}
+            aria-label={`Copy link to ${text}`}
+          >
+            {isCopied ? <Check size={14} className="text-emerald-500" /> : <Hash size={14} />}
+          </button>
         </Tag>
       );
     };
@@ -559,7 +855,7 @@ export default function Preview({
               if (resolved.isAnchorOnly && resolved.hash) {
                 handleNavigate(slugifyHeading(resolved.hash));
               } else if (onOpenRelativeFile) {
-                onOpenRelativeFile(resolved.relativePath, resolved.hash);
+                onOpenRelativeFile(resolved.relativePath, resolved.hash, metadata?.root_path || '');
               }
             }}
             {...props}
@@ -575,7 +871,7 @@ export default function Preview({
       );
     },
     img({ src, alt, ...props }) {
-      const resolvedSrc = resolveImageSrc(src, metadata?.relative_path || '');
+      const resolvedSrc = resolveImageSrc(src, metadata?.relative_path || '', metadata?.root_path || '');
       return (
         <span className="relative inline-block group my-4">
           <img
@@ -683,11 +979,36 @@ export default function Preview({
         ref={scrollRef}
         className="flex-1 h-full overflow-y-auto px-6 sm:px-10 lg:px-14 py-8 print-container"
       >
-        <div className="max-w-3xl mx-auto">
+        <div className={`${currentWidthOption.maxWidth} mx-auto transition-[max-width] duration-200`}>
           {/* Document Meta Strip */}
           {metadata && (
             <div className="mb-6 pb-4 border-b border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400 no-print">
-              <div className="flex items-center gap-1 flex-wrap font-mono text-[11.5px]">
+              <div className="flex items-center gap-1 flex-wrap font-mono text-[11.5px] min-w-0">
+                {(onGoBack || onGoForward) && (
+                  <div className="inline-flex items-center gap-0.5 mr-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={onGoBack}
+                      disabled={!canGoBack}
+                      className="p-1 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                      title="Back (⌘[ or Alt+←)"
+                      aria-label="Go back"
+                    >
+                      <ArrowLeft size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onGoForward}
+                      disabled={!canGoForward}
+                      className="p-1 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                      title="Forward (⌘] or Alt+→)"
+                      aria-label="Go forward"
+                    >
+                      <ArrowRight size={13} />
+                    </button>
+                    <span className="w-px h-3.5 bg-slate-200 dark:bg-slate-700 ml-1" />
+                  </div>
+                )}
                 {breadcrumbs.map((segment, i) => (
                   <React.Fragment key={i}>
                     {i > 0 && <ChevronRight size={12} className="text-slate-300 dark:text-slate-600" />}
@@ -715,6 +1036,29 @@ export default function Preview({
                     <Clock size={12} />
                     {metadata.reading_time_min} min read
                   </span>
+                )}
+                <span className="w-px h-3.5 bg-slate-200 dark:bg-slate-700" />
+                <button
+                  type="button"
+                  onClick={cycleReadingWidth}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
+                  title={currentWidthOption.title}
+                  aria-label={`Reading width: ${currentWidthOption.label}. Click to change.`}
+                >
+                  <MoveHorizontal size={12} />
+                  <span className="hidden sm:inline">{currentWidthOption.label}</span>
+                </button>
+                {showToc && isTocCollapsed && headings.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={toggleTocCollapsed}
+                    className="hidden xl:inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
+                    title="Show On This Page panel"
+                    aria-label="Show On This Page panel"
+                  >
+                    <ListTree size={12} />
+                    <span>Outline</span>
+                  </button>
                 )}
                 <span className="w-px h-3.5 bg-slate-200 dark:bg-slate-700" />
                 <div className="relative" ref={exportMenuRef}>
@@ -791,11 +1135,12 @@ export default function Preview({
         </div>
       </div>
 
-      {showToc && (
+      {showToc && !isTocCollapsed && (
         <TableOfContents
           headings={headings}
           activeId={activeHeadingId}
           onNavigate={handleNavigate}
+          onCollapse={toggleTocCollapsed}
         />
       )}
 
@@ -803,6 +1148,8 @@ export default function Preview({
         <ImageModal
           src={fullscreenImage.src}
           alt={fullscreenImage.alt}
+          isDiagram={Boolean(fullscreenImage.isDiagram)}
+          isDark={isDark}
           onClose={() => setFullscreenImage(null)}
         />
       )}

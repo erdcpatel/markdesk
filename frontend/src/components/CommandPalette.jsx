@@ -147,8 +147,8 @@ export default function CommandPalette({
   const rootCount = searchStatus?.root_count || 1;
   const searchModeLabel = searchStatus?.fts5_available
     ? rootCount > 1
-      ? `FTS5 · ${rootCount} folders`
-      : 'FTS5 Index'
+      ? `Instant Search · ${rootCount} folders`
+      : 'Instant Search'
     : 'Live Scan';
 
   return (

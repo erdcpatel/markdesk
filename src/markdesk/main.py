@@ -431,6 +431,7 @@ def get_status():
         "docs_root": primary_path,
         "roots": serialized,
         "root_count": len(serialized),
+        "demo_mode": str(os.environ.get("MARKDESK_DEMO", "0")).lower() in ("1", "true", "yes"),
         "search_enabled": SEARCH_ENABLED,
         "fts5_available": any_fts5,
         "watcher_active": any_watcher,

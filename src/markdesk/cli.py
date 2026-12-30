@@ -59,6 +59,7 @@ def main() -> int:
     if args.demo:
         demo_dir = _prepare_demo_workspace()
         docs_root = demo_dir
+        os.environ["MARKDESK_DEMO"] = "1"
     else:
         docs_root = os.path.abspath(os.path.expanduser(args.docs)) if args.docs else os.getcwd()
 

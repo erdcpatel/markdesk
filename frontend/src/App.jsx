@@ -31,11 +31,26 @@ import './index.css';
 const STORAGE_KEYS = {
   docsRoot: 'docsRoot',
   workspaces: 'mdReader.workspaces',
+  activeRoots: 'mdReader.activeRoots',
   theme: 'theme',
   openTabs: 'mdReader.openTabs',
   activeTab: 'mdReader.activeTab',
   recentFiles: 'mdReader.recentFiles',
+  sidebarCollapsed: 'mdReader.sidebarCollapsed',
 };
+
+function saveActiveRoots(rootsList) {
+  try {
+    const paths = (rootsList || [])
+      .map((r) => (typeof r === 'string' ? r : r?.path))
+      .filter(Boolean);
+    if (paths.length > 0) {
+      localStorage.setItem(STORAGE_KEYS.activeRoots, JSON.stringify(paths));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function loadJson(key, fallback) {
   try {
@@ -59,8 +74,17 @@ function App() {
   const [activeTabId, setActiveTabId] = useState(null);
   const [recentFiles, setRecentFiles] = useState(() => loadJson(STORAGE_KEYS.recentFiles, []));
   const [pendingSearchMatch, setPendingSearchMatch] = useState(null);
+  const [navHistory, setNavHistory] = useState({ entries: [], index: -1 });
+  const [restoreScroll, setRestoreScroll] = useState(null);
   const [isEditMode, setIsEditMode] = useState(false);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.sidebarCollapsed) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [pendingClose, setPendingClose] = useState(null); // { mode: 'single' | 'others' | 'all', path?, count, label }
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [searchStatus, setSearchStatus] = useState(null);
   const [isReindexing, setIsReindexing] = useState(false);
@@ -73,13 +97,48 @@ function App() {
   const popoverRef = useRef(null);
   const tabsRef = useRef(tabs);
   const sessionRestoredRef = useRef(false);
+  const scrollGetterRef = useRef(null);
+  const navHistoryRef = useRef(navHistory);
   tabsRef.current = tabs;
+  navHistoryRef.current = navHistory;
+
+  const MAX_NAV_HISTORY = 50;
+
+  const recordNavigation = useCallback((nextPath) => {
+    if (!nextPath) return;
+    const currentScroll = scrollGetterRef.current ? scrollGetterRef.current() : 0;
+    setNavHistory((prev) => {
+      const entries = prev.entries.slice();
+      if (prev.index >= 0 && entries[prev.index]) {
+        entries[prev.index] = { ...entries[prev.index], scrollTop: currentScroll };
+      }
+      if (prev.index >= 0 && entries[prev.index]?.path === nextPath) {
+        return { entries, index: prev.index };
+      }
+      const trimmed = entries.slice(0, prev.index + 1);
+      trimmed.push({ path: nextPath, scrollTop: 0 });
+      const finalEntries =
+        trimmed.length > MAX_NAV_HISTORY
+          ? trimmed.slice(trimmed.length - MAX_NAV_HISTORY)
+          : trimmed;
+      return { entries: finalEntries, index: finalEntries.length - 1 };
+    });
+  }, []);
 
   // Sync dark mode class on <html>
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
     localStorage.setItem(STORAGE_KEYS.theme, isDark ? 'dark' : 'light');
   }, [isDark]);
+
+  // Persist sidebar collapsed state
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.sidebarCollapsed, isSidebarCollapsed ? '1' : '0');
+    } catch {
+      // Ignore storage errors
+    }
+  }, [isSidebarCollapsed]);
 
   // Persist open tabs & active tab
   useEffect(() => {
@@ -132,17 +191,67 @@ function App() {
     fetchTree();
   }, [fetchTree]);
 
-  // Restore previously open tabs once on mount
+  // Restore last active folder(s) (unless running --demo), then restore open tabs once on mount
   useEffect(() => {
-    const savedPaths = loadJson(STORAGE_KEYS.openTabs, []);
-    const savedActive = localStorage.getItem(STORAGE_KEYS.activeTab);
-    if (!Array.isArray(savedPaths) || savedPaths.length === 0) {
-      sessionRestoredRef.current = true;
-      return;
-    }
-
     let cancelled = false;
     (async () => {
+      try {
+        const statusRes = await axios.get('/api/status');
+        const status = statusRes.data || {};
+        if (!cancelled) setSearchStatus(status);
+
+        const isDemoMode = Boolean(status.demo_mode);
+        const currentRoots = (status.roots || []).map((r) => r.path).filter(Boolean);
+        const savedActiveRoots = loadJson(STORAGE_KEYS.activeRoots, []);
+
+        if (!isDemoMode && Array.isArray(savedActiveRoots) && savedActiveRoots.length > 0) {
+          const sameSet =
+            savedActiveRoots.length === currentRoots.length &&
+            savedActiveRoots.every((p, idx) => p === currentRoots[idx]);
+
+          if (!sameSet) {
+            let switched = false;
+            const restored = [];
+            const failed = [];
+            for (const folderPath of savedActiveRoots) {
+              try {
+                if (!switched) {
+                  const res = await axios.post('/api/workspace', { path: folderPath });
+                  switched = true;
+                  restored.push(res.data.docs_root || folderPath);
+                } else {
+                  const res = await axios.post('/api/workspace/add', { path: folderPath });
+                  if (res.data?.added?.path) restored.push(res.data.added.path);
+                }
+              } catch {
+                failed.push(folderPath);
+              }
+            }
+            if (!cancelled && switched) {
+              saveActiveRoots(restored);
+              await fetchTree();
+              await fetchStatus();
+            }
+            if (!cancelled && failed.length > 0) {
+              toast.warning(
+                failed.length === 1
+                  ? `Could not restore folder: ${failed[0]}`
+                  : `Could not restore ${failed.length} saved folders`
+              );
+            }
+          }
+        }
+      } catch {
+        // Backend status check failed; proceed with tab restore attempt
+      }
+
+      const savedPaths = loadJson(STORAGE_KEYS.openTabs, []);
+      const savedActive = localStorage.getItem(STORAGE_KEYS.activeTab);
+      if (!Array.isArray(savedPaths) || savedPaths.length === 0) {
+        sessionRestoredRef.current = true;
+        return;
+      }
+
       const loaded = [];
       for (const p of savedPaths) {
         try {
@@ -151,6 +260,8 @@ function App() {
             name: res.data.name,
             path: res.data.path,
             relative_path: res.data.relative_path,
+            root_path: res.data.root_path,
+            root_name: res.data.root_name,
             word_count: res.data.word_count,
             reading_time_min: res.data.reading_time_min,
             modified_at: res.data.modified_at,
@@ -168,6 +279,7 @@ function App() {
             ? savedActive
             : loaded[0].path;
           setActiveTabId(nextActive);
+          setNavHistory({ entries: [{ path: nextActive, scrollTop: 0 }], index: 0 });
         }
         sessionRestoredRef.current = true;
       }
@@ -259,15 +371,20 @@ function App() {
   }, [showRootPopover]);
 
   const openFile = useCallback(
-    async (fileItem, searchMatch = null) => {
+    async (fileItem, searchMatch = null, options = {}) => {
+      const { skipHistory = false } = options;
       const existing = tabsRef.current.find((t) => t.path === fileItem.path);
       if (existing) {
+        if (!skipHistory) {
+          recordNavigation(existing.path);
+          if (!searchMatch) setRestoreScroll({ path: existing.path, scrollTop: 0, ts: Date.now() });
+        }
         setActiveTabId(existing.path);
         recordRecent(existing);
         if (searchMatch) {
           setPendingSearchMatch({ ...searchMatch, path: existing.path, ts: Date.now() });
         }
-        return;
+        return true;
       }
 
       try {
@@ -276,6 +393,8 @@ function App() {
           name: res.data.name || fileItem.name,
           path: res.data.path || fileItem.path,
           relative_path: res.data.relative_path || fileItem.relative_path || fileItem.name,
+          root_path: res.data.root_path || fileItem.root_path,
+          root_name: res.data.root_name || fileItem.root_name,
           word_count: res.data.word_count,
           reading_time_min: res.data.reading_time_min,
           modified_at: res.data.modified_at,
@@ -283,6 +402,10 @@ function App() {
           originalContent: res.data.content,
         };
 
+        if (!skipHistory) {
+          recordNavigation(newTab.path);
+          if (!searchMatch) setRestoreScroll({ path: newTab.path, scrollTop: 0, ts: Date.now() });
+        }
         setTabs((prev) => {
           if (prev.find((t) => t.path === newTab.path)) return prev;
           return [...prev, newTab];
@@ -294,29 +417,147 @@ function App() {
         if (searchMatch) {
           setPendingSearchMatch({ ...searchMatch, path: newTab.path, ts: Date.now() });
         }
+        return true;
       } catch (e) {
-        console.error('Failed to open file', e);
-        toast.error(e.response?.data?.detail || 'Failed to open file');
+        if (!options.silent) {
+          console.error('Failed to open file', e);
+          toast.error(e.response?.data?.detail || 'Failed to open file');
+        }
+        return false;
       }
     },
-    [recordRecent]
+    [recordRecent, recordNavigation]
   );
 
-  const handleOpenRelativeFile = useCallback(
-    (relativePath, hash = '') => {
-      const matchInfo = hash ? { heading: hash.replace(/-/g, ' '), highlights: [] } : null;
-      openFile({ path: relativePath, name: relativePath.split('/').pop(), relative_path: relativePath }, matchInfo);
+  const navigateHistory = useCallback(
+    async (direction) => {
+      const { entries, index } = navHistoryRef.current;
+      if (entries.length === 0 || index < 0) return;
+
+      const currentScroll = scrollGetterRef.current ? scrollGetterRef.current() : 0;
+      const updatedEntries = entries.slice();
+      if (updatedEntries[index]) {
+        updatedEntries[index] = { ...updatedEntries[index], scrollTop: currentScroll };
+      }
+
+      let targetIdx = index + direction;
+      while (targetIdx >= 0 && targetIdx < updatedEntries.length) {
+        const target = updatedEntries[targetIdx];
+        const ok = await openFile(
+          { path: target.path, name: target.path.split(/[\\/]/).pop() },
+          null,
+          { skipHistory: true, silent: true }
+        );
+        if (ok) {
+          setNavHistory({ entries: updatedEntries, index: targetIdx });
+          setRestoreScroll({ path: target.path, scrollTop: target.scrollTop ?? 0, ts: Date.now() });
+          return;
+        }
+        targetIdx += direction;
+      }
     },
     [openFile]
   );
 
+  const handleGoBack = useCallback(() => navigateHistory(-1), [navigateHistory]);
+  const handleGoForward = useCallback(() => navigateHistory(1), [navigateHistory]);
+
+  const handleTabClick = useCallback(
+    (path) => {
+      recordNavigation(path);
+      setActiveTabId(path);
+    },
+    [recordNavigation]
+  );
+
+  const canGoBack = navHistory.index > 0;
+  const canGoForward = navHistory.index >= 0 && navHistory.index < navHistory.entries.length - 1;
+
+  const handleOpenRelativeFile = useCallback(
+    (relativePath, hash = '', rootPath = '') => {
+      const matchInfo = hash ? { heading: hash.replace(/-/g, ' '), highlights: [] } : null;
+      const cleanRoot = rootPath ? String(rootPath).replace(/\\/g, '/').replace(/\/+$/, '') : '';
+      const targetPath = cleanRoot ? `${cleanRoot}/${relativePath}` : relativePath;
+      openFile(
+        {
+          path: targetPath,
+          name: relativePath.split(/[\\/]/).pop(),
+          relative_path: relativePath,
+          root_path: rootPath || undefined,
+        },
+        matchInfo
+      );
+    },
+    [openFile]
+  );
+
+  // Warn before closing/refreshing the browser tab if any open file has unsaved edits
+  useEffect(() => {
+    const hasUnsaved = tabs.some((t) => t.content !== t.originalContent);
+    if (!hasUnsaved) return;
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [tabs]);
+
+  const forceCloseTab = useCallback((path) => {
+    setTabs((prev) => {
+      const newTabs = prev.filter((t) => t.path !== path);
+      setActiveTabId((curr) => {
+        if (curr !== path) return curr;
+        setIsEditMode(false);
+        return newTabs.length > 0 ? newTabs[newTabs.length - 1].path : null;
+      });
+      return newTabs;
+    });
+  }, []);
+
   const closeTab = (path) => {
-    const newTabs = tabs.filter((t) => t.path !== path);
-    setTabs(newTabs);
-    if (activeTabId === path) {
-      setActiveTabId(newTabs.length > 0 ? newTabs[newTabs.length - 1].path : null);
+    const target = tabs.find((t) => t.path === path);
+    if (target && target.content !== target.originalContent) {
+      setPendingClose({ mode: 'single', path, count: 1, label: target.name });
+      return;
+    }
+    forceCloseTab(path);
+  };
+
+  const closeOtherTabs = () => {
+    if (!activeTabId) return;
+    const others = tabs.filter((t) => t.path !== activeTabId);
+    const dirtyCount = others.filter((t) => t.content !== t.originalContent).length;
+    if (dirtyCount > 0) {
+      setPendingClose({ mode: 'others', count: dirtyCount, label: `${dirtyCount} other tab${dirtyCount > 1 ? 's' : ''}` });
+      return;
+    }
+    setTabs((prev) => prev.filter((t) => t.path === activeTabId));
+  };
+
+  const closeAllTabs = () => {
+    const dirtyCount = tabs.filter((t) => t.content !== t.originalContent).length;
+    if (dirtyCount > 0) {
+      setPendingClose({ mode: 'all', count: dirtyCount, label: `${dirtyCount} unsaved tab${dirtyCount > 1 ? 's' : ''}` });
+      return;
+    }
+    setTabs([]);
+    setActiveTabId(null);
+    setIsEditMode(false);
+  };
+
+  const confirmPendingClose = () => {
+    if (!pendingClose) return;
+    if (pendingClose.mode === 'single' && pendingClose.path) {
+      forceCloseTab(pendingClose.path);
+    } else if (pendingClose.mode === 'others') {
+      setTabs((prev) => prev.filter((t) => t.path === activeTabId));
+    } else if (pendingClose.mode === 'all') {
+      setTabs([]);
+      setActiveTabId(null);
       setIsEditMode(false);
     }
+    setPendingClose(null);
   };
 
   const updateContent = (newContent) => {
@@ -362,6 +603,8 @@ function App() {
             name: res.data.name,
             path: res.data.path,
             relative_path: res.data.relative_path,
+            root_path: res.data.root_path,
+            root_name: res.data.root_name,
             word_count: res.data.word_count,
             reading_time_min: res.data.reading_time_min,
             modified_at: res.data.modified_at,
@@ -500,11 +743,21 @@ function App() {
           e.preventDefault();
           setIsEditMode((prev) => !prev);
         }
+      } else if ((e.metaKey && e.key === '[') || (e.altKey && e.key === 'ArrowLeft')) {
+        if (navHistoryRef.current.index > 0) {
+          e.preventDefault();
+          handleGoBack();
+        }
+      } else if ((e.metaKey && e.key === ']') || (e.altKey && e.key === 'ArrowRight')) {
+        if (navHistoryRef.current.index < navHistoryRef.current.entries.length - 1) {
+          e.preventDefault();
+          handleGoForward();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeTabId, isEditMode, saveFile]);
+  }, [activeTabId, isEditMode, saveFile, handleGoBack, handleGoForward]);
 
   const switchWorkspace = useCallback(
     async (folderPath) => {
@@ -513,10 +766,13 @@ function App() {
       try {
         const res = await axios.post('/api/workspace', { path: target });
         const canonical = res.data.docs_root;
+        saveActiveRoots(res.data.roots || [canonical]);
         setDocsRoot('');
         localStorage.removeItem(STORAGE_KEYS.docsRoot);
         setTabs([]);
         setActiveTabId(null);
+        setNavHistory({ entries: [], index: -1 });
+        setRestoreScroll(null);
         setIsEditMode(false);
         setPendingSearchMatch(null);
         setDocsRootInput('');
@@ -572,6 +828,7 @@ function App() {
       try {
         const res = await axios.post('/api/workspace/add', { path: target });
         const addedPath = res.data.added?.path || target;
+        if (res.data.roots) saveActiveRoots(res.data.roots);
         setDocsRootInput('');
         setShowManualPath(false);
         if (res.data.status === 'already_active') {
@@ -598,7 +855,8 @@ function App() {
   const removeActiveRoot = useCallback(
     async (folderPath) => {
       try {
-        await axios.post('/api/workspace/remove', { path: folderPath });
+        const res = await axios.post('/api/workspace/remove', { path: folderPath });
+        if (res.data.roots) saveActiveRoots(res.data.roots);
         setTabs((prev) => {
           const remaining = prev.filter((t) => !t.path.startsWith(folderPath));
           if (remaining.length !== prev.length && activeTabId && !remaining.some((t) => t.path === activeTabId)) {
@@ -1041,8 +1299,10 @@ function App() {
                   <TabBar
                     tabs={tabs}
                     activeTabId={activeTabId}
-                    onTabClick={setActiveTabId}
+                    onTabClick={handleTabClick}
                     onCloseTab={closeTab}
+                    onCloseOthers={closeOtherTabs}
+                    onCloseAll={closeAllTabs}
                   />
 
                   {isEditMode ? (
@@ -1063,6 +1323,13 @@ function App() {
                           isDark={isDark}
                           showToc={false}
                           onOpenRelativeFile={handleOpenRelativeFile}
+                          canGoBack={canGoBack}
+                          canGoForward={canGoForward}
+                          onGoBack={handleGoBack}
+                          onGoForward={handleGoForward}
+                          scrollGetterRef={scrollGetterRef}
+                          restoreScroll={restoreScroll}
+                          onClearRestoreScroll={() => setRestoreScroll(null)}
                         />
                       </Panel>
                     </PanelGroup>
@@ -1076,6 +1343,13 @@ function App() {
                         searchMatch={activeSearchMatch}
                         onClearSearchMatch={() => setPendingSearchMatch(null)}
                         onOpenRelativeFile={handleOpenRelativeFile}
+                        canGoBack={canGoBack}
+                        canGoForward={canGoForward}
+                        onGoBack={handleGoBack}
+                        onGoForward={handleGoForward}
+                        scrollGetterRef={scrollGetterRef}
+                        restoreScroll={restoreScroll}
+                        onClearRestoreScroll={() => setRestoreScroll(null)}
                       />
                     </div>
                   )}
@@ -1146,6 +1420,45 @@ function App() {
         onSearch={handleSearch}
         searchStatus={searchStatus}
       />
+
+      {/* Unsaved Changes Confirmation Modal */}
+      {pendingClose && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm"
+          onClick={() => setPendingClose(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
+              Discard unsaved changes?
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 leading-relaxed">
+              <span className="font-mono text-slate-800 dark:text-slate-200 font-medium">
+                {pendingClose.label}
+              </span>{' '}
+              {pendingClose.count > 1 ? 'have' : 'has'} unsaved edits. Closing will discard those changes.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingClose(null)}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+              >
+                Keep editing
+              </button>
+              <button
+                type="button"
+                onClick={confirmPendingClose}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-600 hover:bg-amber-700 text-white"
+              >
+                Discard &amp; close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

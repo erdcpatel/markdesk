@@ -15,10 +15,39 @@ import {
   Trash2,
   Check,
   Clock,
+  ArrowUpDown,
 } from 'lucide-react';
 import { HighlightedText } from '../utils/highlight';
 
 const SHOW_DATES_STORAGE_KEY = 'markdesk_show_tree_dates';
+const TREE_SORT_STORAGE_KEY = 'mdReader.treeSort';
+const SORT_MODES = [
+  { id: 'name', label: 'Name (A–Z)' },
+  { id: 'modified', label: 'Modified (newest)' },
+  { id: 'created', label: 'Created (newest)' },
+];
+
+function sortTreeNodes(nodes = [], sortMode = 'name') {
+  if (!Array.isArray(nodes) || nodes.length === 0) return nodes;
+  const sorted = nodes.map((node) => {
+    if (node.type === 'directory' && Array.isArray(node.children)) {
+      return { ...node, children: sortTreeNodes(node.children, sortMode) };
+    }
+    return node;
+  });
+  sorted.sort((a, b) => {
+    if (a.is_root && b.is_root) return 0; // Keep mounted root order stable
+    if (a.type !== b.type) return a.type === 'directory' ? -1 : 1;
+    if (sortMode === 'modified') {
+      return (b.modified_at || 0) - (a.modified_at || 0);
+    }
+    if (sortMode === 'created') {
+      return (b.created_at || 0) - (a.created_at || 0);
+    }
+    return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+  });
+  return sorted;
+}
 
 function formatFullDateTime(unixSeconds) {
   if (!Number.isFinite(unixSeconds) || unixSeconds <= 0) return '';
@@ -341,6 +370,29 @@ export default function Sidebar({
       return false;
     }
   });
+  const [sortMode, setSortMode] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem(TREE_SORT_STORAGE_KEY);
+      return SORT_MODES.some((m) => m.id === saved) ? saved : 'name';
+    } catch {
+      return 'name';
+    }
+  });
+
+  const cycleSortMode = () => {
+    setSortMode((prev) => {
+      const idx = SORT_MODES.findIndex((m) => m.id === prev);
+      const next = SORT_MODES[(idx + 1) % SORT_MODES.length].id;
+      try {
+        window.localStorage.setItem(TREE_SORT_STORAGE_KEY, next);
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const currentSortLabel = SORT_MODES.find((m) => m.id === sortMode)?.label || 'Name (A–Z)';
 
   const toggleShowDates = () => {
     setShowDates((prev) => {
@@ -354,10 +406,10 @@ export default function Sidebar({
     });
   };
 
-  const filteredData = useMemo(
-    () => filterTreeByName(data || [], filterQuery),
-    [data, filterQuery]
-  );
+  const filteredData = useMemo(() => {
+    const filtered = filterTreeByName(data || [], filterQuery);
+    return sortTreeNodes(filtered, sortMode);
+  }, [data, filterQuery, sortMode]);
 
   const handleCreateSubmit = async (e) => {
     e.preventDefault();
@@ -398,6 +450,19 @@ export default function Sidebar({
             Explorer
           </h3>
           <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={cycleSortMode}
+              className={`p-1 rounded transition-colors ${
+                sortMode !== 'name'
+                  ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/15'
+                  : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+              }`}
+              title={`Sort: ${currentSortLabel} (click to cycle)`}
+              aria-label={`Sort: ${currentSortLabel}`}
+            >
+              <ArrowUpDown size={13} />
+            </button>
             <button
               type="button"
               onClick={toggleShowDates}
@@ -581,13 +646,20 @@ export default function Sidebar({
               searchStatus?.fts5_available ? 'bg-emerald-500' : 'bg-amber-400'
             }`}
           />
-          <span className="truncate">
+          <span
+            className="truncate"
+            title={
+              searchStatus?.fts5_available
+                ? `Indexed with SQLite FTS5 (${searchStatus.indexed_files} docs)${searchStatus.watcher_active ? ' · Live auto-sync active' : ''}`
+                : 'Searching files directly on disk'
+            }
+          >
             {searchStatus?.fts5_available
-              ? `FTS5 · ${
+              ? `${
                   (searchStatus?.root_count || 1) > 1
                     ? `${searchStatus.root_count} folders · `
                     : ''
-                }${searchStatus.indexed_files} indexed${searchStatus.watcher_active ? ' · Live' : ''}`
+                }${searchStatus.indexed_files} ${searchStatus.indexed_files === 1 ? 'doc' : 'docs'}${searchStatus.watcher_active ? ' · Live' : ''}`
               : 'Live file scan'}
           </span>
         </div>
