@@ -253,6 +253,20 @@ const ImageModal = ({ src, alt, isDiagram = false, isDark = false, onClose }) =>
 
 const CodeBlock = ({ language, rawCode, children }) => {
   const [copied, setCopied] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fontSize, setFontSize] = useState(14);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setIsFullscreen(false);
+      if (e.key === '+' || e.key === '=') setFontSize((s) => Math.min(22, s + 1));
+      if (e.key === '-') setFontSize((s) => Math.max(11, s - 1));
+      if (e.key === '0') setFontSize(14);
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => document.removeEventListener('keydown', handleKey);
+  }, [isFullscreen]);
 
   const handleCopy = async () => {
     try {
@@ -265,22 +279,112 @@ const CodeBlock = ({ language, rawCode, children }) => {
   };
 
   return (
-    <div className="my-5 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-900 shadow-sm">
-      <div className="flex items-center justify-between px-4 py-2 bg-slate-800/80 border-b border-slate-700/80 text-xs">
-        <span className="font-mono text-slate-300 lowercase">
-          {language || 'text'}
-        </span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="inline-flex items-center gap-1.5 text-slate-400 hover:text-white transition-colors"
-        >
-          {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
-          {copied ? 'Copied' : 'Copy'}
-        </button>
+    <>
+      <div className="my-5 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-900 shadow-sm">
+        <div className="flex items-center justify-between px-4 py-2 bg-slate-800/80 border-b border-slate-700/80 text-xs">
+          <span className="font-mono text-slate-300 lowercase">
+            {language || 'text'}
+          </span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="inline-flex items-center gap-1.5 text-slate-400 hover:text-white transition-colors"
+            >
+              {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(true)}
+              className="inline-flex items-center gap-1 text-slate-400 hover:text-white transition-colors"
+              title="View code fullscreen"
+              aria-label="View code fullscreen"
+            >
+              <Maximize2 size={13} />
+            </button>
+          </div>
+        </div>
+        <pre className="!border-0 !rounded-none !m-0">{children}</pre>
       </div>
-      <pre className="!border-0 !rounded-none !m-0">{children}</pre>
-    </div>
+
+      {isFullscreen && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col p-4 sm:p-6 bg-slate-950/85 backdrop-blur-sm no-print"
+          onClick={() => setIsFullscreen(false)}
+        >
+          <div
+            className="flex items-center justify-between gap-3 mb-3 shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-slate-200 lowercase shadow-sm">
+              {language || 'text'}
+            </div>
+            <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-900 border border-slate-700 shadow-sm">
+              <button
+                type="button"
+                onClick={() => setFontSize((s) => Math.max(11, s - 1))}
+                className="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800 transition-colors"
+                title="Decrease font size (-)"
+                aria-label="Decrease font size"
+              >
+                <ZoomOut size={15} />
+              </button>
+              <span className="min-w-[40px] text-center text-xs font-mono text-slate-200 tabular-nums">
+                {fontSize}px
+              </span>
+              <button
+                type="button"
+                onClick={() => setFontSize((s) => Math.min(22, s + 1))}
+                className="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800 transition-colors"
+                title="Increase font size (+)"
+                aria-label="Increase font size"
+              >
+                <ZoomIn size={15} />
+              </button>
+              {fontSize !== 14 && (
+                <button
+                  type="button"
+                  onClick={() => setFontSize(14)}
+                  className="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800 transition-colors"
+                  title="Reset font size (0)"
+                  aria-label="Reset font size"
+                >
+                  <RotateCcw size={14} />
+                </button>
+              )}
+              <div className="w-px h-4 bg-slate-700 mx-0.5" />
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs text-slate-200 hover:bg-slate-800 transition-colors"
+              >
+                {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+                {copied ? 'Copied' : 'Copy'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsFullscreen(false)}
+                className="p-1.5 rounded-lg text-slate-300 hover:bg-red-950/60 hover:text-red-400 transition-colors"
+                title="Close (Esc)"
+                aria-label="Close fullscreen code"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="flex-1 min-h-0 overflow-auto rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontSize: `${fontSize}px`, lineHeight: 1.65 }}>
+              {children}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 };
 
