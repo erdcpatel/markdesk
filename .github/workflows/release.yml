@@ -99,7 +99,9 @@ jobs:
     needs: [build, publish-testpypi]
     if: >-
       (github.event_name == 'push' && !contains(github.ref_name, '-')) ||
-      (github.event_name == 'workflow_dispatch' && inputs.publish_target == 'both')
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/main' &&
+       inputs.publish_target == 'both')
     runs-on: ubuntu-latest
     environment:
       name: pypi

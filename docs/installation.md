@@ -5,7 +5,7 @@ This guide covers every way to install, run, develop, and troubleshoot **MarkDes
 ## Prerequisites
 
 - **Python 3.13+** (SQLite compiled with FTS5 is recommended for instant search; MarkDesk automatically falls back to live file-scan if FTS5 is unavailable).
-- **Node.js 18+ and npm** *(only required when developing or rebuilding the frontend from source)*.
+- **Node.js 22.12+ and npm** *(only required when developing or rebuilding the frontend from source)*.
 
 ---
 

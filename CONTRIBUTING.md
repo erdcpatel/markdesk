@@ -13,7 +13,7 @@ Please **do not** open public issues for security vulnerabilities. Follow [SECUR
 ## Prerequisites
 
 - **Python 3.13+**
-- **Node.js 18+** and npm *(only needed when modifying `frontend/`)*
+- **Node.js 22.12+** and npm *(only needed when modifying `frontend/`)*
 - **Git**
 
 ## Development Setup
