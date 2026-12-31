@@ -92,11 +92,55 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           repository-url: https://test.pypi.org/legacy/
-          skip-existing: true
+
+  test-testpypi-install:
+    name: Install & smoke-test TestPyPI package
+    needs: publish-testpypi
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install published TestPyPI package
+        run: |
+          version="$(python -c 'import runpy; print(runpy.run_path("src/markdesk/__init__.py")["__version__"])')"
+          for attempt in {1..6}; do
+            if python -m pip install --retries 5 --timeout 30 \
+              --index-url https://test.pypi.org/simple/ \
+              --extra-index-url https://pypi.org/simple/ \
+              "markdesk==$version"; then
+              break
+            fi
+            if [ "$attempt" -eq 6 ]; then
+              echo "Failed to install markdesk==$version from TestPyPI" >&2
+              exit 1
+            fi
+            sleep 10
+          done
+          test "$(markdesk --version)" = "markdesk $version"
+
+      - name: Smoke-test installed application
+        run: |
+          markdesk --demo --no-browser --host 127.0.0.1 --port 8765 > /tmp/markdesk.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8765/api/status -o /tmp/markdesk-status.json; then
+              break
+            fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:8765/ -o /dev/null
+          python -c 'import json; status=json.load(open("/tmp/markdesk-status.json")); assert status.get("demo_mode") is True, status'
 
   publish-pypi:
     name: Publish to PyPI
-    needs: [build, publish-testpypi]
+    needs: [build, test-testpypi-install]
     if: >-
       (github.event_name == 'push' && !contains(github.ref_name, '-')) ||
       (github.event_name == 'workflow_dispatch' &&

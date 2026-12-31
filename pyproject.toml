@@ -77,6 +77,7 @@ include = [
     "/src",
     "/frontend/dist",
     "/README.md",
+    "/CHANGELOG.md",
     "/LICENSE",
     "/pyproject.toml",
 ]
