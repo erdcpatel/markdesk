@@ -30,30 +30,22 @@ export default function CommandPalette({
 
   const allFiles = useMemo(() => flattenFiles(tree), [tree]);
 
-  // Reset & focus when opening
+  // Focus the input when opening; mounting on open resets the local search state.
   useEffect(() => {
-    if (isOpen) {
-      setQuery('');
-      setResults([]);
-      setActiveIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 20);
-    }
+    if (!isOpen) return;
+    const timer = setTimeout(() => inputRef.current?.focus(), 20);
+    return () => clearTimeout(timer);
   }, [isOpen]);
 
   // Debounced full-text search
   useEffect(() => {
     if (!isOpen) return;
     const trimmed = query.trim();
-    if (trimmed.length < 2) {
-      setResults([]);
-      setIsSearching(false);
-      setActiveIndex(0);
-      return;
-    }
+    if (trimmed.length < 2) return;
 
     let cancelled = false;
-    setIsSearching(true);
     const timer = setTimeout(async () => {
+      setIsSearching(true);
       try {
         const res = await onSearch(trimmed);
         if (!cancelled) {
@@ -175,13 +167,19 @@ export default function CommandPalette({
             ref={inputRef}
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setIsSearching(false);
+            }}
             placeholder="Search across all markdown docs or jump to a file..."
             className="flex-1 bg-transparent text-slate-900 dark:text-slate-100 placeholder-slate-400 text-sm focus:outline-none"
           />
           {query && (
             <button
-              onClick={() => setQuery('')}
+              onClick={() => {
+                setQuery('');
+                setIsSearching(false);
+              }}
               className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded"
               aria-label="Clear search"
             >

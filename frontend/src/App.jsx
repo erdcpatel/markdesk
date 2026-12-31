@@ -99,8 +99,14 @@ function App() {
   const sessionRestoredRef = useRef(false);
   const scrollGetterRef = useRef(null);
   const navHistoryRef = useRef(navHistory);
-  tabsRef.current = tabs;
-  navHistoryRef.current = navHistory;
+  const registerScrollGetter = useCallback((getter) => {
+    scrollGetterRef.current = getter;
+  }, []);
+
+  useEffect(() => {
+    tabsRef.current = tabs;
+    navHistoryRef.current = navHistory;
+  }, [tabs, navHistory]);
 
   const MAX_NAV_HISTORY = 50;
 
@@ -163,18 +169,25 @@ function App() {
     });
   }, []);
 
+  const rememberWorkspace = useCallback((activeRoot) => {
+    if (!activeRoot) return;
+    setWorkspaces((prev) => {
+      if (prev.includes(activeRoot)) return prev;
+      const next = [activeRoot, ...prev].slice(0, 50);
+      localStorage.setItem(STORAGE_KEYS.workspaces, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
   const fetchStatus = useCallback(async () => {
     try {
       const res = await axios.get('/api/status');
       setSearchStatus(res.data);
+      rememberWorkspace(res.data?.docs_root);
     } catch {
       setSearchStatus(null);
     }
-  }, []);
-
-  useEffect(() => {
-    fetchStatus();
-  }, [fetchStatus]);
+  }, [rememberWorkspace]);
 
   const fetchTree = useCallback(async () => {
     try {
@@ -188,8 +201,24 @@ function App() {
   }, [docsRoot]);
 
   useEffect(() => {
-    fetchTree();
-  }, [fetchTree]);
+    let cancelled = false;
+    const loadTree = async () => {
+      try {
+        const params = docsRoot ? { path: docsRoot } : {};
+        const res = await axios.get('/api/tree', { params });
+        if (!cancelled) setTree(res.data);
+      } catch (e) {
+        if (!cancelled) {
+          console.error('Failed to fetch tree', e);
+          toast.error(e.response?.data?.detail || 'Failed to load docs directory');
+        }
+      }
+    };
+    void loadTree();
+    return () => {
+      cancelled = true;
+    };
+  }, [docsRoot]);
 
   // Restore last active folder(s) (unless running --demo), then restore open tabs once on mount
   useEffect(() => {
@@ -198,7 +227,10 @@ function App() {
       try {
         const statusRes = await axios.get('/api/status');
         const status = statusRes.data || {};
-        if (!cancelled) setSearchStatus(status);
+        if (!cancelled) {
+          setSearchStatus(status);
+          rememberWorkspace(status.docs_root);
+        }
 
         const isDemoMode = Boolean(status.demo_mode);
         const currentRoots = (status.roots || []).map((r) => r.path).filter(Boolean);
@@ -288,6 +320,8 @@ function App() {
     return () => {
       cancelled = true;
     };
+  // Session restoration is intentionally a one-time mount operation.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Live SSE sync for external file changes (VS Code, Finder, Explorer, git pull)
@@ -759,6 +793,16 @@ function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeTabId, isEditMode, saveFile, handleGoBack, handleGoForward]);
 
+  const removeWorkspace = (folderPath) => {
+    setWorkspaces((prev) => {
+      const next = prev.filter((w) => w !== folderPath);
+      localStorage.setItem(STORAGE_KEYS.workspaces, JSON.stringify(next));
+      return next;
+    });
+    const folderName = folderPath.split(/[\\/]/).filter(Boolean).pop() || folderPath;
+    toast.success(`Removed ${folderName} from saved workspaces`);
+  };
+
   const switchWorkspace = useCallback(
     async (folderPath) => {
       const target = (folderPath || '').trim();
@@ -897,16 +941,6 @@ function App() {
     [switchWorkspace, addWorkspace]
   );
 
-  const removeWorkspace = (folderPath) => {
-    setWorkspaces((prev) => {
-      const next = prev.filter((w) => w !== folderPath);
-      localStorage.setItem(STORAGE_KEYS.workspaces, JSON.stringify(next));
-      return next;
-    });
-    const folderName = folderPath.split(/[\\/]/).filter(Boolean).pop() || folderPath;
-    toast.success(`Removed ${folderName} from saved workspaces`);
-  };
-
   const clearInactiveWorkspaces = () => {
     setWorkspaces((prev) => {
       const next = prev.filter((w) => activeRootPaths.has(w));
@@ -916,18 +950,6 @@ function App() {
     setWorkspaceSearch('');
     toast.success('Cleared inactive workspaces');
   };
-
-  // Seed current backend docs_root into saved workspaces list once loaded
-  useEffect(() => {
-    const activeRoot = searchStatus?.docs_root;
-    if (!activeRoot) return;
-    setWorkspaces((prev) => {
-      if (prev.includes(activeRoot)) return prev;
-      const next = [activeRoot, ...prev].slice(0, 50);
-      localStorage.setItem(STORAGE_KEYS.workspaces, JSON.stringify(next));
-      return next;
-    });
-  }, [searchStatus?.docs_root]);
 
   const activeTab = tabs.find((t) => t.path === activeTabId);
   const isDirty = Boolean(activeTab && activeTab.content !== activeTab.originalContent);
@@ -1327,7 +1349,7 @@ function App() {
                           canGoForward={canGoForward}
                           onGoBack={handleGoBack}
                           onGoForward={handleGoForward}
-                          scrollGetterRef={scrollGetterRef}
+                          onScrollGetterChange={registerScrollGetter}
                           restoreScroll={restoreScroll}
                           onClearRestoreScroll={() => setRestoreScroll(null)}
                         />
@@ -1347,7 +1369,7 @@ function App() {
                         canGoForward={canGoForward}
                         onGoBack={handleGoBack}
                         onGoForward={handleGoForward}
-                        scrollGetterRef={scrollGetterRef}
+                        onScrollGetterChange={registerScrollGetter}
                         restoreScroll={restoreScroll}
                         onClearRestoreScroll={() => setRestoreScroll(null)}
                       />
@@ -1411,15 +1433,17 @@ function App() {
       </div>
 
       {/* Global Cmd+K Command Palette */}
-      <CommandPalette
-        isOpen={isPaletteOpen}
-        onClose={() => setIsPaletteOpen(false)}
-        tree={tree}
-        recentFiles={recentFiles}
-        onSelectFile={openFile}
-        onSearch={handleSearch}
-        searchStatus={searchStatus}
-      />
+      {isPaletteOpen && (
+        <CommandPalette
+          isOpen={isPaletteOpen}
+          onClose={() => setIsPaletteOpen(false)}
+          tree={tree}
+          recentFiles={recentFiles}
+          onSelectFile={openFile}
+          onSearch={handleSearch}
+          searchStatus={searchStatus}
+        />
+      )}
 
       {/* Unsaved Changes Confirmation Modal */}
       {pendingClose && (

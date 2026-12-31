@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -393,14 +393,10 @@ const MermaidBlock = ({ code, isDark, onImageClick }) => {
   const [svg, setSvg] = useState('');
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(false);
+  const trimmedCode = (code || '').trim();
 
   useEffect(() => {
-    const trimmed = (code || '').trim();
-    if (!trimmed) {
-      setSvg('');
-      setError('Empty Mermaid diagram block.');
-      return;
-    }
+    if (!trimmedCode) return;
 
     let cancelled = false;
     const id = 'mermaid-' + Math.random().toString(36).slice(2, 11);
@@ -419,7 +415,7 @@ const MermaidBlock = ({ code, isDark, onImageClick }) => {
     });
 
     mermaid
-      .render(id, trimmed)
+      .render(id, trimmedCode)
       .then(({ svg: rendered }) => {
         cleanupMermaidTemp();
         if (!cancelled) {
@@ -440,10 +436,11 @@ const MermaidBlock = ({ code, isDark, onImageClick }) => {
       cancelled = true;
       cleanupMermaidTemp();
     };
-  }, [code, isDark]);
+  }, [trimmedCode, isDark]);
 
+  const displayError = trimmedCode ? error : 'Empty Mermaid diagram block.';
   const handleFullscreen = () => {
-    if (error) return;
+    if (displayError) return;
     const svgElement = ref.current?.querySelector('svg');
     if (!svgElement) return;
     const serializer = new XMLSerializer();
@@ -464,7 +461,7 @@ const MermaidBlock = ({ code, isDark, onImageClick }) => {
     }
   };
 
-  if (error) {
+  if (displayError) {
     return (
       <div className="my-5 rounded-xl border border-amber-300 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/30 overflow-hidden">
         <div className="flex items-center justify-between px-4 py-2 border-b border-amber-200 dark:border-amber-800/60 text-xs">
@@ -482,7 +479,7 @@ const MermaidBlock = ({ code, isDark, onImageClick }) => {
           </button>
         </div>
         <div className="px-4 py-2 text-xs text-amber-900/90 dark:text-amber-200/90 font-mono">
-          {error}
+          {displayError}
         </div>
         {code?.trim() && (
           <pre className="!m-0 !rounded-none !border-0 !border-t !border-amber-200/80 dark:!border-amber-800/60 !text-xs">
@@ -558,7 +555,7 @@ export default function Preview({
   canGoForward = false,
   onGoBack = null,
   onGoForward = null,
-  scrollGetterRef = null,
+  onScrollGetterChange = null,
   restoreScroll = null,
   onClearRestoreScroll = null,
 }) {
@@ -589,12 +586,12 @@ export default function Preview({
 
   // Expose live scroll position getter so parent can save it before navigation jumps
   useEffect(() => {
-    if (!scrollGetterRef) return;
-    scrollGetterRef.current = () => scrollRef.current?.scrollTop ?? 0;
+    if (!onScrollGetterChange) return;
+    onScrollGetterChange(() => scrollRef.current?.scrollTop ?? 0);
     return () => {
-      if (scrollGetterRef) scrollGetterRef.current = null;
+      onScrollGetterChange(null);
     };
-  }, [scrollGetterRef]);
+  }, [onScrollGetterChange]);
 
   // Restore scroll position when navigating Back / Forward across files
   useEffect(() => {
@@ -750,13 +747,13 @@ export default function Preview({
     return () => container.removeEventListener('scroll', handleScroll);
   }, [headings]);
 
-  const handleNavigate = (id) => {
-    const el = scrollRef.current?.querySelector(`#${CSS.escape(id)}`);
+  const handleNavigate = useCallback((id) => {
+    const el = document.getElementById(id);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       setActiveHeadingId(id);
     }
-  };
+  }, []);
 
   const toggleTocCollapsed = () => {
     setIsTocCollapsed((prev) => {
@@ -895,7 +892,7 @@ export default function Preview({
     li({ children, className, ...props }) {
       const childArray = React.Children.toArray(children);
       if (childArray.length > 0 && typeof childArray[0] === 'string') {
-        const match = /^\[([!?/\-])\]\s+([\s\S]*)$/.exec(childArray[0]);
+        const match = /^\[([!?/-])\]\s+([\s\S]*)$/.exec(childArray[0]);
         if (match) {
           const marker = EXTENDED_TASK_MARKERS[match[1]];
           const { Icon } = marker;
