@@ -79,3 +79,11 @@ include = [
     "/LICENSE",
     "/pyproject.toml",
 ]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F"]
+ignore = ["E501", "E402"]

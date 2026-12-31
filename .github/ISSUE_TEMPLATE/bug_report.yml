@@ -1,0 +1,35 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in MarkDesk
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Clear description of what happened.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Run `markdesk --docs ...`
+        2. Click '...'
+        3. See error
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: MarkDesk Version
+      placeholder: "e.g. 0.2.2"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment (OS / Python / Browser)
+      placeholder: "e.g. macOS 15, Python 3.13.1, Chrome 131"
+    validations:
+      required: true

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Usage & Features Guide
+    url: https://github.com/erdcpatel/markdesk/blob/main/docs/usage.md
+    about: Check CLI options, workspaces, keyboard shortcuts, and troubleshooting.
