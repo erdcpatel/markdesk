@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
-import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
+import { Panel, Group, Separator } from 'react-resizable-panels';
 import { Toaster, toast } from 'sonner';
 import {
   Edit3,
@@ -1270,10 +1270,10 @@ function App() {
 
       {/* Main Workspace */}
       <div className="flex-1 overflow-hidden">
-        <PanelGroup direction="horizontal">
+        <Group orientation="horizontal" className="h-full w-full">
           {!isSidebarCollapsed && (
             <>
-              <Panel defaultSize={20} minSize={15} maxSize={35} className="no-print">
+              <Panel defaultSize="20%" minSize="15%" maxSize="35%" className="no-print">
                 <Sidebar
                   data={tree}
                   activePath={activeTabId}
@@ -1288,7 +1288,7 @@ function App() {
                   onRemoveRoot={removeActiveRoot}
                 />
               </Panel>
-              <PanelResizeHandle className="no-print" />
+              <Separator className="no-print" />
             </>
           )}
 
@@ -1306,8 +1306,8 @@ function App() {
                   />
 
                   {isEditMode ? (
-                    <PanelGroup direction="horizontal">
-                      <Panel defaultSize={50} minSize={30}>
+                    <Group orientation="horizontal" className="flex-1 min-h-0">
+                      <Panel defaultSize="50%" minSize="30%">
                         <CodeEditor
                           value={activeTab.content}
                           onChange={updateContent}
@@ -1315,8 +1315,8 @@ function App() {
                           isDark={isDark}
                         />
                       </Panel>
-                      <PanelResizeHandle />
-                      <Panel minSize={30}>
+                      <Separator />
+                      <Panel minSize="30%">
                         <Preview
                           content={activeTab.content}
                           metadata={activeTab}
@@ -1332,7 +1332,7 @@ function App() {
                           onClearRestoreScroll={() => setRestoreScroll(null)}
                         />
                       </Panel>
-                    </PanelGroup>
+                    </Group>
                   ) : (
                     <div className="flex-1 overflow-hidden">
                       <Preview
@@ -1407,7 +1407,7 @@ function App() {
               )}
             </div>
           </Panel>
-        </PanelGroup>
+        </Group>
       </div>
 
       {/* Global Cmd+K Command Palette */}

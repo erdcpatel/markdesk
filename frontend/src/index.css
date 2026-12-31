@@ -62,17 +62,19 @@ body {
   display: none;
 }
 
-/* Resizable Panels Handle */
-[data-panel-group-direction="horizontal"] > [data-panel-resize-handle-enabled] {
+/* Resizable Panels Handle (react-resizable-panels v4) */
+[data-separator] {
   width: 1px;
   background-color: var(--resize-handle);
   transition: background-color 0.15s ease, width 0.15s ease;
   cursor: col-resize;
   position: relative;
+  flex-shrink: 0;
 }
 
-[data-panel-group-direction="horizontal"] > [data-panel-resize-handle-enabled]:hover,
-[data-panel-group-direction="horizontal"] > [data-panel-resize-handle-enabled][data-panel-resize-handle-active] {
+[data-separator]:hover,
+[data-separator="active"],
+[data-separator][data-resize-handle-active] {
   width: 3px;
   background-color: var(--resize-handle-hover);
 }
